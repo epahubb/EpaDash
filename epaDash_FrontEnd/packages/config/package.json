@@ -1,0 +1,17 @@
+{
+  "name": "@epadash/config",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./env": "./src/env.js",
+    "./constants": "./src/constants.js",
+    "./tailwind": "./src/tailwind.preset.js"
+  },
+  "dependencies": {
+    "@epadash/design-tokens": "workspace:*"
+  }
+}
+

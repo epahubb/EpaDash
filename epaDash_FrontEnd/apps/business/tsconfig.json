@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "types": [],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@epadash/ui": ["../../packages/ui/src/index.js"],
+      "@epadash/api-client": ["../../packages/api-client/src/index.js"],
+      "@epadash/auth": ["../../packages/auth/src/index.js"],
+      "@epadash/types": ["../../packages/types/src/index.d.ts"],
+      "@epadash/validation": ["../../packages/validation/src/index.js"],
+      "@epadash/hooks": ["../../packages/hooks/src/index.js"],
+      "@epadash/config": ["../../packages/config/src/index.js"],
+      "@epadash/design-tokens": ["../../packages/design-tokens/src/index.js"],
+      "@epadash/shared": ["../../packages/shared/src/index.js"]
+    }
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist"]
+}

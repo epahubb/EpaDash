@@ -1,0 +1,54 @@
+/* ============================================================
+   EpaDash Design Tokens — CSS Custom Properties
+   Approved design-token baseline (colours, typography, spacing,
+   radii, elevation and z-index scale).
+   ============================================================ */
+
+:root {
+  /* Brand Colours */
+  --epadash-color-primary-50: #ecfdf5;
+  --epadash-color-primary-100: #d1fae5;
+  --epadash-color-primary-200: #a7f3d0;
+  --epadash-color-primary-300: #6ee7b7;
+  --epadash-color-primary-400: #34d399;
+  --epadash-color-primary-500: #10b981;
+  --epadash-color-primary-600: #059669;
+  --epadash-color-primary-700: #047857;
+  --epadash-color-primary-800: #065f46;
+  --epadash-color-primary-900: #064e3b;
+  --epadash-color-primary-950: #022c22;
+
+  /* Surfaces */
+  --epadash-surface-default: #ffffff;
+  --epadash-surface-soft: #f9fafb;
+  --epadash-surface-muted: #f3f4f6;
+  --epadash-surface-border: #e5e7eb;
+
+  /* Semantic Colours */
+  --epadash-color-success: #059669;
+  --epadash-color-warning: #d97706;
+  --epadash-color-danger: #dc2626;
+  --epadash-color-info: #2563eb;
+
+  /* Typography */
+  --epadash-font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --epadash-font-mono: "JetBrains Mono", "Fira Code", monospace;
+
+  /* Radii */
+  --epadash-radius-sm: 4px;
+  --epadash-radius-md: 8px;
+  --epadash-radius-lg: 10px;
+  --epadash-radius-xl: 12px;
+  --epadash-radius-2xl: 16px;
+
+  /* Z-index Scale */
+  --epadash-z-base: 0;
+  --epadash-z-raised: 10;
+  --epadash-z-dropdown: 20;
+  --epadash-z-sticky: 30;
+  --epadash-z-overlay: 40;
+  --epadash-z-modal: 50;
+  --epadash-z-toast: 60;
+  --epadash-z-tooltip: 70;
+}
+

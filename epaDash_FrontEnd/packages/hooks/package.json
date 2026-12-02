@@ -1,0 +1,18 @@
+{
+  "name": "@epadash/hooks",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "@epadash/config": "workspace:*",
+    "socket.io-client": "^4.8.0"
+  },
+  "peerDependencies": {
+    "react": "^18.3.0"
+  }
+}
+
