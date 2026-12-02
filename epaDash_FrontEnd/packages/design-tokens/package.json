@@ -1,0 +1,13 @@
+{
+  "name": "@epadash/design-tokens",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./tokens.css": "./src/tokens.css",
+    "./global.css": "./src/global.css"
+  }
+}
+

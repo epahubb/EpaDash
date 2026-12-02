@@ -1,11 +1,11 @@
 /** @type {import('tailwindcss').Config} */
-import { epadashTheme } from '../../packages/shared/src/design-tokens.js';
+import { epadashTheme } from "../../packages/design-tokens/src/tokens.js";
 
 export default {
   content: [
-    './index.html',
-    './src/**/*.{js,ts,jsx,tsx}',
-    '../../packages/shared/src/**/*.{js,ts,jsx,tsx}',
+    "./index.html",
+    "./src/**/*.{js,ts,jsx,tsx}",
+    "../../packages/*/src/**/*.{js,ts,jsx,tsx}",
   ],
   theme: {
     extend: epadashTheme,

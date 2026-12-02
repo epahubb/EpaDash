@@ -17,6 +17,14 @@
     "./validation": "./src/validation/index.js"
   },
   "dependencies": {
+    "@epadash/api-client": "workspace:*",
+    "@epadash/auth": "workspace:*",
+    "@epadash/config": "workspace:*",
+    "@epadash/design-tokens": "workspace:*",
+    "@epadash/hooks": "workspace:*",
+    "@epadash/types": "workspace:*",
+    "@epadash/ui": "workspace:*",
+    "@epadash/validation": "workspace:*",
     "axios": "^1.7.0",
     "clsx": "^2.1.0",
     "lucide-react": "^0.378.0",

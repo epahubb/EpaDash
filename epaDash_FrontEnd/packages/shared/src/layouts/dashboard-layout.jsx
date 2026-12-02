@@ -52,7 +52,10 @@ const DashboardLayout = ({
     /* Navigation Items */
   }<nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5 scrollbar-thin">{sidebarItems.map((item) => {
     const Icon = item.icon;
-    const isActive = location.pathname === item.path || item.path !== "/" && location.pathname.startsWith(item.path);
+    const isActive =
+      location.pathname === item.path ||
+      (item.path === "/dashboard" && location.pathname === "/") ||
+      (item.path !== "/" && location.pathname.startsWith(item.path));
     return <NavLink
       key={item.path}
       to={item.path}

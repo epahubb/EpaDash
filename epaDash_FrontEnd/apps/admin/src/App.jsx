@@ -1,12 +1,11 @@
-import { AuthProvider, NotificationContainer } from "@epadash/shared";
 import { RouterProvider } from "react-router-dom";
-import { router } from "./router";
-function App() {
-  return <AuthProvider>
-    <RouterProvider router={router} />
-    <NotificationContainer />
-  </AuthProvider>;
+import { AppProviders } from "@/app/providers.jsx";
+import { router } from "@/routes/router.jsx";
+
+export default function App() {
+  return (
+    <AppProviders>
+      <RouterProvider router={router} />
+    </AppProviders>
+  );
 }
-export {
-  App as default
-};

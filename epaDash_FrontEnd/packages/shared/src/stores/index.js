@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { generateId } from "../utils";
-export * from "../auth/auth-store";
+export { useAuthStore } from "@epadash/auth";
 export * from "./app-store";
 const useNotificationStore = create((set) => ({
   notifications: [],

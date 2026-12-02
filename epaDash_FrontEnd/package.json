@@ -1,26 +1,49 @@
 {
-  "name": "epadash",
+  "name": "epadash-frontend",
   "version": "1.0.0",
   "private": true,
-  "description": "EpaDash delivery platform — Customer, Rider, Merchant & Admin applications",
+  "packageManager": "pnpm@12.16.1",
+  "description": "EpaDash frontend monorepo — Customer, Rider, Business Client Portal & Administrator Dashboard",
   "scripts": {
+    "dev": "turbo run dev",
     "dev:customer": "pnpm --filter @epadash/customer dev",
     "dev:rider": "pnpm --filter @epadash/rider dev",
-    "dev:merchant": "pnpm --filter @epadash/merchant dev",
+    "dev:business": "pnpm --filter @epadash/business dev",
+    "dev:merchant": "pnpm --filter @epadash/business dev",
     "dev:admin": "pnpm --filter @epadash/admin dev",
+    "build": "turbo run build",
     "build:customer": "pnpm --filter @epadash/customer build",
     "build:rider": "pnpm --filter @epadash/rider build",
-    "build:merchant": "pnpm --filter @epadash/merchant build",
+    "build:business": "pnpm --filter @epadash/business build",
+    "build:merchant": "pnpm --filter @epadash/business build",
     "build:admin": "pnpm --filter @epadash/admin build",
     "build:all": "pnpm -r build",
-    "lint": "pnpm -r lint",
+    "lint": "eslint .",
+    "format": "prettier --check .",
+    "typecheck": "pnpm -r typecheck",
+    "type-check": "pnpm -r type-check",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "node -e \"console.log('Playwright E2E configuration is initialized under ./e2e. Install browsers via npx playwright install to run browser journeys.')\"",
     "clean": "pnpm -r clean",
     "test:api": "node scripts/verify-api.js",
     "start:backend": "node test-server.js"
   },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react": "^7.37.3",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "jsdom": "^25.0.1",
+    "prettier": "^3.4.2",
+    "turbo": "^2.3.0",
+    "vitest": "^2.1.8"
+  },
   "engines": {
     "node": ">=18.0.0",
-    "pnpm": ">=8.0.0"
+    "pnpm": ">=9.0.0"
   }
 }
-

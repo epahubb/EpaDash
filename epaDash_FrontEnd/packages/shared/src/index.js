@@ -8,3 +8,4 @@ export * from "./components";
 export * from "./layouts";
 export * from "./validation";
 export * from "./assets";
+export { cn } from "@epadash/ui";
