@@ -1,0 +1,3467 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "EpaDash courier API",
+    "version": "0.1.0",
+    "description": "TSK-2026-0152 frontend integration proposal. Shipment transition codes, onboarding policy beyond individual registration, cash recorder permissions and provider wire details are review items. Confirm them before implementation. Technical examples are illustrative. Errors use a common JSON shape. For idempotent writes, the same caller, operation and key with the same request returns the original success. Reusing the key with different input conflicts. Success responses with a body use a data envelope. Errors expose code, message, requestId and optional details at the top level. A 202 or 204 with no schema has no response body."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Relative API base path"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Authentication",
+      "description": "Individual registration, sessions and password recovery."
+    },
+    {
+      "name": "Customers",
+      "description": "Personal customer profiles."
+    },
+    {
+      "name": "Riders",
+      "description": "Rider profiles, availability and current assignments."
+    },
+    {
+      "name": "Business clients",
+      "description": "Business profiles accessible to their designated accounts."
+    },
+    {
+      "name": "Bookings",
+      "description": "Booking creation and owner or assigned-rider views."
+    },
+    {
+      "name": "Pricing",
+      "description": "Courier quotes and their accepted prices."
+    },
+    {
+      "name": "Assignments",
+      "description": "Manual dispatch and assignment changes."
+    },
+    {
+      "name": "Tracking",
+      "description": "Shipment history, rider location and tracking snapshots."
+    },
+    {
+      "name": "Payments",
+      "description": "Online payment verification and post-delivery cash collection."
+    },
+    {
+      "name": "Notifications",
+      "description": "In-app notification inbox and read receipt."
+    },
+    {
+      "name": "Administration",
+      "description": "Permission-scoped account listing and rider verification."
+    }
+  ],
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "registerCustomer",
+        "summary": "Register an individual customer",
+        "description": "Public client. Registration creates an individual customer. Rider, business and staff account provisioning is handled through an authorised onboarding process.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Register"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "409": {
+            "description": "REGISTRATION_CONFLICT — Registration cannot be completed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "REGISTRATION_CONFLICT",
+                  "message": "Registration cannot be completed.",
+                  "requestId": "req_example"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/429_rateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "login",
+        "summary": "Start a session",
+        "description": "Public client. Returns a bearer access token and rotating refresh token. Keep both out of URLs and logs.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_invalidCredentials"
+          },
+          "429": {
+            "$ref": "#/components/responses/429_rateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "refreshSession",
+        "summary": "Rotate session tokens",
+        "description": "Public client. The refresh token in the request authenticates the session. Replace both stored tokens on success.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensResponse"
+                },
+                "example": {
+                  "data": {
+                    "accessToken": "access-example",
+                    "refreshToken": "refresh-example",
+                    "expiresInSeconds": 900
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_invalidRefreshToken"
+          },
+          "429": {
+            "$ref": "#/components/responses/429_rateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "logout",
+        "summary": "Revoke a session",
+        "description": "Public client. The refresh token identifies and authorises revocation of its own session. Repeating logout has the same result.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful response without content."
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "getAccount",
+        "summary": "Read the authenticated account",
+        "description": "Authenticated account. Returns identity and roles. Resource permissions are still checked by each operation.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/auth/forgot-password": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "requestPasswordReset",
+        "summary": "Request password recovery",
+        "description": "Public client. Use the same success response regardless of account existence.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful response."
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/429_rateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/auth/reset-password": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "resetPassword",
+        "summary": "Complete password recovery",
+        "description": "Public client. Validate and consume the one-time reset token and revoke existing sessions on success.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reset"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful response without content."
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidResetRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/429_rateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/customers/me": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "getCustomer",
+        "summary": "Read own customer profile",
+        "description": "Customer accessing their own profile. Returns the caller's individual profile.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "updateCustomer",
+        "summary": "Update own customer profile",
+        "description": "Customer accessing their own profile. Supply at least one supported field.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/riders/me": {
+      "get": {
+        "tags": [
+          "Riders"
+        ],
+        "operationId": "getRider",
+        "summary": "Read own rider profile",
+        "description": "Rider accessing their own rider account. Returns verification and availability separately.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/riders/me/availability": {
+      "put": {
+        "tags": [
+          "Riders"
+        ],
+        "operationId": "setRiderAvailability",
+        "summary": "Set own rider availability",
+        "description": "Rider accessing their own rider account. Availability is an explicit value. Dispatch independently checks rider eligibility.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Availability"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/riders/me/bookings": {
+      "get": {
+        "tags": [
+          "Riders"
+        ],
+        "operationId": "listRiderBookings",
+        "summary": "List currently assigned bookings",
+        "description": "Rider accessing their own rider account. Returns only the caller's current assignments.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/businesses/{businessId}": {
+      "get": {
+        "tags": [
+          "Business clients"
+        ],
+        "operationId": "getBusiness",
+        "summary": "Read own business profile",
+        "description": "Designated account of the specified business. The server checks the account association. Returns the business contact details.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Opaque identifier."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Business clients"
+        ],
+        "operationId": "updateBusiness",
+        "summary": "Update own business profile",
+        "description": "Designated account of the specified business. The server checks the account association. Supply at least one supported field. Changing the designated account is an onboarding action.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Opaque identifier."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/quotes": {
+      "post": {
+        "tags": [
+          "Pricing"
+        ],
+        "operationId": "createQuote",
+        "summary": "Calculate a delivery quote",
+        "description": "Customer booking personally or the designated account booking for the specified business. Supply pickup, drop-off and parcel details. Include businessId only for a business booking. Quote validity and tariffs are configured by product policy.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteInput"
+              },
+              "example": {
+                "pickup": {
+                  "line1": "12 Example Street",
+                  "locality": "Accra"
+                },
+                "dropoff": {
+                  "line1": "20 Sample Avenue",
+                  "locality": "Accra"
+                },
+                "parcel": {
+                  "description": "Documents",
+                  "weightGrams": 500
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteResponse"
+                },
+                "example": {
+                  "data": {
+                    "quoteId": "q_example",
+                    "price": {
+                      "amountMinor": 2500,
+                      "currency": "GHS"
+                    },
+                    "expiresAt": "2026-12-02T17:00:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "description": "FORBIDDEN — Account cannot quote on behalf of this business.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "FORBIDDEN",
+                  "message": "Account cannot quote on behalf of this business.",
+                  "requestId": "req_example"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings": {
+      "post": {
+        "tags": [
+          "Bookings"
+        ],
+        "operationId": "createBooking",
+        "summary": "Create a booking from a quote",
+        "description": "Customer booking personally or the designated account booking for the specified business. The quote binds the original parcel, addresses and owner. Booking persists those snapshots and the accepted price. Online bookings await payment verification before dispatch. Eligible cash bookings can be assigned while payment is pending.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingInput"
+              },
+              "example": {
+                "quoteId": "q_example",
+                "paymentMethod": "cash"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingResponse"
+                },
+                "example": {
+                  "data": {
+                    "deliveryReference": "ED-example",
+                    "status": "awaiting_assignment",
+                    "paymentMethod": "cash",
+                    "price": {
+                      "amountMinor": 2500,
+                      "currency": "GHS"
+                    },
+                    "createdAt": "2026-12-02T16:50:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "409": {
+            "description": "STATE_CONFLICT — Quote is unavailable or the idempotency key was reused with different input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "quoteUnavailable": {
+                    "value": {
+                      "code": "QUOTE_UNAVAILABLE",
+                      "message": "Request a fresh quote.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "keyConflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "Start a new intentional write with a new key.",
+                      "requestId": "req_example"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "operationId": "listBookings",
+        "summary": "List owned bookings",
+        "description": "Customer booking personally or the designated account booking for the specified business. The list includes personal bookings and bookings of the business the caller is designated to represent.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "operationId": "getBooking",
+        "summary": "Read booking and delivery details",
+        "description": "Individual booking owner, designated account for the owning business, or staff with dispatch permission acting on a dispatchable booking. Returns the booking's recorded address and parcel snapshots.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/rider-details": {
+      "get": {
+        "tags": [
+          "Bookings"
+        ],
+        "operationId": "getAssignedDelivery",
+        "summary": "Read assigned delivery details",
+        "description": "Current rider assigned to this delivery. The server checks the assignment for every write. Returns the parcel, pickup and drop-off required for the current assignment.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/admin/dispatch/bookings": {
+      "get": {
+        "tags": [
+          "Assignments"
+        ],
+        "operationId": "listDispatchBookings",
+        "summary": "List dispatchable unassigned bookings",
+        "description": "Staff with dispatch permission. Include eligible cash bookings and online bookings with verified payment. Retain bookings on the queue if no rider qualifies.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/admin/dispatch/riders": {
+      "get": {
+        "tags": [
+          "Assignments"
+        ],
+        "operationId": "listDispatchRiders",
+        "summary": "List eligible available riders",
+        "description": "Staff with dispatch permission. Results are advisory. Recheck eligibility and availability at assignment time.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RidersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/assignment": {
+      "get": {
+        "tags": [
+          "Assignments"
+        ],
+        "operationId": "getAssignment",
+        "summary": "Read current assignment",
+        "description": "Booking owner, designated account of the owning business, current rider, or staff with shipment-read permission. Apply field-level visibility. Returns the current assignment or a 404 when unavailable. It exposes an opaque rider ID, with rider contact disclosure subject to product policy.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/admin/dispatch/bookings/{deliveryReference}/assignment": {
+      "put": {
+        "tags": [
+          "Assignments"
+        ],
+        "operationId": "setAssignment",
+        "summary": "Assign or reassign a rider",
+        "description": "Staff with dispatch permission. Supply null expectedAssignmentId for an unassigned booking or the current assignment ID for reassignment. Apply history and the assignment change atomically. Reject stale writes and conflicting assignments. Online payment must be verified before dispatch. Cash bookings can proceed with collection pending. A completed delivery cannot be reassigned.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignmentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "409": {
+            "description": "ASSIGNMENT_CONFLICT — Assignment changed, rider is ineligible, payment is unverified, or the idempotency key conflicts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "stale": {
+                    "value": {
+                      "code": "STALE_ASSIGNMENT",
+                      "message": "Reload the current assignment.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "ineligible": {
+                    "value": {
+                      "code": "RIDER_INELIGIBLE",
+                      "message": "Choose another eligible rider.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "gate": {
+                    "value": {
+                      "code": "PAYMENT_NOT_VERIFIED",
+                      "message": "Wait for verified online payment.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "keyConflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with different input.",
+                      "requestId": "req_example"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/events": {
+      "post": {
+        "tags": [
+          "Tracking"
+        ],
+        "operationId": "recordShipmentEvent",
+        "summary": "Record a shipment event",
+        "description": "Current rider assigned to this delivery. The server checks the assignment for every write. Validate the transition against the current persisted shipment state. Record current state and history atomically. The proof reference, when required, must belong to this shipment. Delivery completion leaves cash payment pending until collection is recorded.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "409": {
+            "description": "TRANSITION_CONFLICT — The transition, proof or idempotency key conflicts with the current shipment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "transition": {
+                    "value": {
+                      "code": "TRANSITION_CONFLICT",
+                      "message": "Reload the shipment and check the permitted transition.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "keyConflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with different input.",
+                      "requestId": "req_example"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Tracking"
+        ],
+        "operationId": "listShipmentEvents",
+        "summary": "Read permitted shipment history",
+        "description": "Booking owner, designated account of the owning business, current rider, or staff with shipment-read permission. Apply field-level visibility. Return visible events newest first with a stable cursor. Exclude proof material and staff-only notes.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/locations": {
+      "post": {
+        "tags": [
+          "Tracking"
+        ],
+        "operationId": "recordRiderLocation",
+        "summary": "Record foreground rider location",
+        "description": "Current rider assigned to this delivery. The server checks the assignment for every write. Accept location only during an active assignment. Batch arrival order must not replace a newer last-known sample with an older one.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful response."
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "409": {
+            "description": "ASSIGNMENT_INACTIVE — Location requires an active assignment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "ASSIGNMENT_INACTIVE",
+                  "message": "Location requires an active assignment.",
+                  "requestId": "req_example"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/tracking": {
+      "get": {
+        "tags": [
+          "Tracking"
+        ],
+        "operationId": "getTracking",
+        "summary": "Read a tracking snapshot",
+        "description": "Booking owner, designated account of the owning business, current rider, or staff with shipment-read permission. Apply field-level visibility. Polling baseline for the frontend. The last location is omitted when unavailable or outside caller visibility. Timestamps let clients indicate the last update. A future push client must re-authorise subscriptions and refresh on reconnect.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/payment": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "getPayment",
+        "summary": "Read booking payment summary",
+        "description": "Individual booking owner or designated account for the owning business. Read collection state independently from shipment state. An online redirect is followed by this status read.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/online-payment-attempts": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "startOnlinePayment",
+        "summary": "Start hosted online payment",
+        "description": "Individual booking owner or designated account for the owning business. Create an attempt for an online booking using the amount and currency recorded by Booking. Only provider verification satisfies the dispatch payment gate.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnlineAttemptResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "409": {
+            "description": "PAYMENT_CONFLICT — Booking is cash, payment is already collected, or the idempotency key conflicts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "method": {
+                    "value": {
+                      "code": "PAYMENT_METHOD_CONFLICT",
+                      "message": "This booking uses cash.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "collected": {
+                    "value": {
+                      "code": "PAYMENT_ALREADY_COLLECTED",
+                      "message": "Payment is already verified.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "key": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with different input.",
+                      "requestId": "req_example"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/payments/webhooks/{provider}": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "processPaymentWebhook",
+        "summary": "Process a signed provider callback",
+        "description": "Payment provider authenticated by its signature. Use the provider's signing procedure on the original body. Match provider reference, amount and currency. Record mismatches for reconciliation. Acknowledge valid retries without duplicating the financial outcome.",
+        "security": [
+          {
+            "providerSignature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Opaque identifier."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "Provider-specific JSON body. Signature header and event schema are provisional until the provider adapter is selected."
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful response."
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "404": {
+            "description": "NOT_FOUND — Unsupported provider.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "NOT_FOUND",
+                  "message": "Unsupported provider.",
+                  "requestId": "req_example"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/bookings/{deliveryReference}/cash-collection": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "recordCashCollection",
+        "summary": "Record cash collected after delivery",
+        "description": "Rider who completed the delivery, or staff with cash-reconciliation permission. The launch proposal uses the delivered rider for recording and scoped staff for reconciliation. Confirm the same recorded payable amount and currency. Require a delivered cash booking. Commit collection and audit record once. A failed collection leaves the payment pending.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliveryReference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Public delivery reference. Access is checked independently."
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "$ref": "#/components/schemas/Money"
+                  }
+                },
+                "required": [
+                  "amount"
+                ]
+              },
+              "example": {
+                "amount": {
+                  "amountMinor": 2500,
+                  "currency": "GHS"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentSummaryResponse"
+                },
+                "example": {
+                  "data": {
+                    "deliveryReference": "ED-example",
+                    "method": "cash",
+                    "amount": {
+                      "amountMinor": 2500,
+                      "currency": "GHS"
+                    },
+                    "collectionState": "collected",
+                    "collectedAt": "2026-12-02T17:30:00Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "409": {
+            "description": "CASH_COLLECTION_CONFLICT — Booking is not delivered, amount differs, collection already exists, or the idempotency key conflicts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "beforeDelivery": {
+                    "value": {
+                      "code": "DELIVERY_INCOMPLETE",
+                      "message": "Record delivery completion before cash collection.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "method": {
+                    "value": {
+                      "code": "PAYMENT_METHOD_CONFLICT",
+                      "message": "This booking uses online payment.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "amount": {
+                    "value": {
+                      "code": "CASH_AMOUNT_MISMATCH",
+                      "message": "Collected amount and currency must match the booking.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "collected": {
+                    "value": {
+                      "code": "CASH_ALREADY_RECORDED",
+                      "message": "Collection is already recorded. Read the payment summary.",
+                      "requestId": "req_example"
+                    }
+                  },
+                  "keyConflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with different input.",
+                      "requestId": "req_example"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "listNotifications",
+        "summary": "List own in-app notifications",
+        "description": "Authenticated account. Return notifications addressed to this account only, newest first.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/notifications/{notificationId}/read": {
+      "put": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "markNotificationRead",
+        "summary": "Mark own notification as read",
+        "description": "Authenticated account. Only the recipient can mark a notification as read. Repeated calls preserve the recorded read time.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "notificationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Opaque identifier."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful response without content."
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/admin/accounts": {
+      "get": {
+        "tags": [
+          "Administration"
+        ],
+        "operationId": "listAccounts",
+        "summary": "List accounts for administration",
+        "description": "Staff with the permission named by this operation. Requires account-read permission. Returns limited identity and role fields.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    },
+    "/admin/riders/{riderId}/verification": {
+      "put": {
+        "tags": [
+          "Administration"
+        ],
+        "operationId": "setRiderVerification",
+        "summary": "Set rider verification result",
+        "description": "Staff with the permission named by this operation. Requires rider-verification permission. Audit the actor and decision. Dispatch eligibility is re-evaluated on the next assignment.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "riderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Opaque identifier."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Verification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/400_invalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/401_unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/403_forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/404_notFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/500_internalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Access token returned by login or refresh."
+      },
+      "providerSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Provider-Signature",
+        "description": "Logical documentation name. Replace with the selected provider's actual signature header before implementation."
+      }
+    },
+    "parameters": {
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Opaque nextCursor from the preceding response. Omitting it begins a new list."
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 25
+        },
+        "description": "Maximum number of items to return."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Unique per intentional write. Reuse the same key and request on retry."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                }
+              },
+              "required": [
+                "field",
+                "message"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ]
+      },
+      "Money": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "amountMinor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          }
+        },
+        "required": [
+          "amountMinor",
+          "currency"
+        ]
+      },
+      "Address": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "line1": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "locality": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "line1",
+          "locality"
+        ]
+      },
+      "Parcel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "weightGrams": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "Register": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "password"
+        ]
+      },
+      "Login": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "Refresh": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 1,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "refreshToken"
+        ]
+      },
+      "ResetRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "Reset": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "resetToken": {
+            "type": "string",
+            "minLength": 1,
+            "writeOnly": true
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128,
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "resetToken",
+          "password"
+        ]
+      },
+      "Tokens": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresInSeconds"
+        ]
+      },
+      "Account": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "business",
+                "rider",
+                "admin"
+              ]
+            }
+          }
+        },
+        "required": [
+          "accountId",
+          "name",
+          "email",
+          "roles"
+        ]
+      },
+      "ProfileUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "phone": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{6,14}$"
+          }
+        },
+        "required": [],
+        "minProperties": 1
+      },
+      "Customer": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "customerId",
+          "name",
+          "email"
+        ]
+      },
+      "Rider": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "riderId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "verificationStatus": {
+            "type": "string",
+            "description": "Server-issued workflow code. Review the final vocabulary with the ERD before client release."
+          }
+        },
+        "required": [
+          "riderId",
+          "name",
+          "available",
+          "verificationStatus"
+        ]
+      },
+      "Availability": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ]
+      },
+      "Business": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "businessId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "contactEmail": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "required": [
+          "businessId",
+          "name",
+          "contactEmail"
+        ]
+      },
+      "BusinessUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "contactEmail": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "required": [],
+        "minProperties": 1
+      },
+      "QuoteInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pickup": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "dropoff": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "parcel": {
+            "$ref": "#/components/schemas/Parcel"
+          },
+          "businessId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "pickup",
+          "dropoff",
+          "parcel"
+        ]
+      },
+      "Quote": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "quoteId",
+          "price",
+          "expiresAt"
+        ]
+      },
+      "BookingInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "online",
+              "cash"
+            ]
+          },
+          "businessId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "quoteId",
+          "paymentMethod"
+        ]
+      },
+      "Booking": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deliveryReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "description": "Server-issued workflow code. Review the final vocabulary with the ERD before client release."
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "online",
+              "cash"
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "businessId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "deliveryReference",
+          "status",
+          "paymentMethod",
+          "price",
+          "createdAt"
+        ]
+      },
+      "BookingDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deliveryReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "description": "Server-issued workflow code. Review the final vocabulary with the ERD before client release."
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "online",
+              "cash"
+            ]
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "businessId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pickup": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "dropoff": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "parcel": {
+            "$ref": "#/components/schemas/Parcel"
+          }
+        },
+        "required": [
+          "deliveryReference",
+          "status",
+          "paymentMethod",
+          "price",
+          "createdAt",
+          "pickup",
+          "dropoff",
+          "parcel"
+        ]
+      },
+      "AssignmentInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "riderId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "expectedAssignmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Current assignment ID, or null when assigning an unassigned delivery."
+          }
+        },
+        "required": [
+          "riderId",
+          "expectedAssignmentId"
+        ]
+      },
+      "Assignment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "assignmentId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "deliveryReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "riderId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "deliveryReference",
+          "riderId",
+          "assignedAt"
+        ]
+      },
+      "EventInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventType": {
+            "type": "string",
+            "description": "Server-issued workflow code. Review the final vocabulary with the ERD before client release."
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proofReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "eventType",
+          "occurredAt"
+        ]
+      },
+      "Event": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "eventType": {
+            "type": "string",
+            "description": "Server-issued workflow code. Review the final vocabulary with the ERD before client release."
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "eventId",
+          "eventType",
+          "occurredAt"
+        ]
+      },
+      "LocationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude",
+          "recordedAt"
+        ]
+      },
+      "Tracking": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deliveryReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "type": "string",
+            "description": "Server-issued workflow code. Review the final vocabulary with the ERD before client release."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastLocation": {
+            "$ref": "#/components/schemas/LocationInput"
+          }
+        },
+        "required": [
+          "deliveryReference",
+          "status",
+          "updatedAt"
+        ]
+      },
+      "PaymentSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deliveryReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "online",
+              "cash"
+            ]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "collectionState": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "collected"
+            ],
+            "description": "Collection summary only. Individual provider attempts and reconciliation have separate lifecycles."
+          },
+          "collectedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "deliveryReference",
+          "method",
+          "amount",
+          "collectionState"
+        ]
+      },
+      "OnlineAttempt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paymentAttemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "checkoutUrl": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "paymentAttemptId",
+          "checkoutUrl"
+        ]
+      },
+      "Notification": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "notificationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "notificationId",
+          "title",
+          "message",
+          "createdAt"
+        ]
+      },
+      "Verification": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "verified": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "verified"
+        ]
+      },
+      "Page": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nextCursor": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "Bookings": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Booking"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
+      },
+      "Events": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
+      },
+      "Notifications": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
+      },
+      "Accounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Account"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
+      },
+      "Riders": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Rider"
+            }
+          },
+          "page": {
+            "$ref": "#/components/schemas/Page"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ]
+      },
+      "AccountResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Account"
+          }
+        }
+      },
+      "TokensResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Tokens"
+          }
+        }
+      },
+      "CustomerResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Customer"
+          }
+        }
+      },
+      "RiderResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Rider"
+          }
+        }
+      },
+      "BookingsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Bookings"
+          }
+        }
+      },
+      "BusinessResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Business"
+          }
+        }
+      },
+      "QuoteResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Quote"
+          }
+        }
+      },
+      "BookingResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Booking"
+          }
+        }
+      },
+      "BookingDetailResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BookingDetail"
+          }
+        }
+      },
+      "RidersResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Riders"
+          }
+        }
+      },
+      "AssignmentResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Assignment"
+          }
+        }
+      },
+      "EventResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Event"
+          }
+        }
+      },
+      "EventsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Events"
+          }
+        }
+      },
+      "TrackingResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Tracking"
+          }
+        }
+      },
+      "PaymentSummaryResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PaymentSummary"
+          }
+        }
+      },
+      "OnlineAttemptResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OnlineAttempt"
+          }
+        }
+      },
+      "NotificationsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Notifications"
+          }
+        }
+      },
+      "AccountsResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Accounts"
+          }
+        }
+      }
+    },
+    "responses": {
+      "400_invalidRequest": {
+        "description": "Invalid request",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INVALID_REQUEST",
+              "message": "Invalid request",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "429_rateLimited": {
+        "description": "Rate limit exceeded",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "RATE_LIMITED",
+              "message": "Rate limit exceeded",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "500_internalError": {
+        "description": "Unexpected server error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INTERNAL_ERROR",
+              "message": "Unexpected server error",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "401_invalidCredentials": {
+        "description": "INVALID_CREDENTIALS — Credentials could not be verified.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INVALID_CREDENTIALS",
+              "message": "Credentials could not be verified.",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "401_invalidRefreshToken": {
+        "description": "INVALID_REFRESH_TOKEN — Sign in again.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INVALID_REFRESH_TOKEN",
+              "message": "Sign in again.",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "401_unauthenticated": {
+        "description": "Missing or invalid credentials",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "UNAUTHENTICATED",
+              "message": "Missing or invalid credentials",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "403_forbidden": {
+        "description": "Operation forbidden",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "FORBIDDEN",
+              "message": "Operation forbidden",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "400_invalidResetRequest": {
+        "description": "INVALID_RESET_REQUEST — The reset request could not be accepted.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "INVALID_RESET_REQUEST",
+              "message": "The reset request could not be accepted.",
+              "requestId": "req_example"
+            }
+          }
+        }
+      },
+      "404_notFound": {
+        "description": "NOT_FOUND — Resource does not exist or is outside the caller's scope.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "NOT_FOUND",
+              "message": "Resource does not exist or is outside the caller's scope.",
+              "requestId": "req_example"
+            }
+          }
+        }
+      }
+    }
+  }
+}
