@@ -1,0 +1,9 @@
+erDiagram
+    PRICING_RULE_VERSION ||..o{ DELIVERY_QUOTE : "prices"
+    ACCOUNT ||..o{ DELIVERY_QUOTE : "requests"
+    CUSTOMER o|..o{ DELIVERY_QUOTE : "personal scope"
+    BUSINESS_CLIENT o|..o{ DELIVERY_QUOTE : "business scope"
+    DELIVERY_QUOTE ||..o| DELIVERY_REQUEST : "accepted by"
+    DELIVERY_REQUEST ||--|| DELIVERY_PAYMENT : "has summary"
+    DELIVERY_PAYMENT ||..o{ PAYMENT_TRANSACTION : "has activity"
+    PAYMENT_TRANSACTION o|..o{ PROVIDER_CALLBACK_EVENT : "matched to attempt"

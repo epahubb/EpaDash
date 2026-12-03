@@ -1,0 +1,13 @@
+erDiagram
+    CUSTOMER o|..o{ DELIVERY_REQUEST : "owns personal"
+    BUSINESS_CLIENT o|..o{ DELIVERY_REQUEST : "owns business"
+    ACCOUNT ||..o{ DELIVERY_REQUEST : "places"
+    DELIVERY_REQUEST ||--|{ DELIVERY_ADDRESS : "has snapshots (exactly two)"
+    DELIVERY_REQUEST ||--|| PARCEL : "contains"
+    DELIVERY_REQUEST ||..o{ RIDER_ASSIGNMENT : "has attempts"
+    RIDER ||..o{ RIDER_ASSIGNMENT : "serves"
+    DELIVERY_REQUEST ||..|{ DELIVERY_STATUS_EVENT : "records history"
+    RIDER_ASSIGNMENT ||..o{ RIDER_LOCATION_SAMPLE : "locates"
+    RIDER_ASSIGNMENT o|..o{ DELIVERY_STATUS_EVENT : "authorises rider event"
+    DELIVERY_REQUEST ||..o{ PROOF_OF_DELIVERY : "owns upload"
+    DELIVERY_STATUS_EVENT o|..o{ PROOF_OF_DELIVERY : "attaches"
