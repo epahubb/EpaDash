@@ -1,0 +1,6 @@
+erDiagram
+    DELIVERY_STATUS_EVENT ||..o{ NOTIFICATION_EVENT : "emits"
+    NOTIFICATION_EVENT ||..o{ NOTIFICATION : "produces"
+    ACCOUNT ||..o{ NOTIFICATION : "receives"
+    NOTIFICATION ||--o{ NOTIFICATION_DELIVERY : "uses channels"
+    ACCOUNT ||--o{ IDEMPOTENCY_RECORD : "scopes retries"

@@ -1,0 +1,11 @@
+erDiagram
+    ACCOUNT ||..o| CUSTOMER : "has profile"
+    ACCOUNT ||..o| RIDER : "has profile"
+    ACCOUNT ||..o| ADMINISTRATOR : "has profile"
+    ACCOUNT ||..o{ BUSINESS_CLIENT : "designated account"
+    ACCOUNT ||--o{ ACCOUNT_ROLE : "granted"
+    ROLE ||--o{ ACCOUNT_ROLE : "assigned"
+    ROLE ||--o{ ROLE_PERMISSION : "grants"
+    PERMISSION ||--o{ ROLE_PERMISSION : "included"
+    RIDER ||..o{ RIDER_VERIFICATION : "has decisions"
+    ADMINISTRATOR ||..o{ RIDER_VERIFICATION : "reviews"
