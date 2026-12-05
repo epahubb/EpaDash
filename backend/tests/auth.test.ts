@@ -1,0 +1,233 @@
+import request from "supertest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { randomUUID } from "node:crypto";
+import { createApp } from "../src/app.js";
+import { createDatabase } from "../src/database/client.js";
+import type { AuthEmail } from "../src/modules/auth/email.js";
+import { createAuthService } from "../src/modules/auth/service.js";
+import { digestToken } from "../src/modules/auth/credentials.js";
+import type { Logger } from "../src/middleware/logging.js";
+
+const testUrl = process.env.AUTH_TEST_DATABASE_URL;
+const base = "/api/v1/auth";
+const password = "parcel-courier-passphrase-2026";
+let database: ReturnType<typeof createDatabase>;
+let app: ReturnType<typeof createApp>;
+let service: ReturnType<typeof createAuthService>;
+let sent: AuthEmail[];
+let log: Mock<Logger>;
+
+const nextEmail = () => `${randomUUID()}@example.test`;
+const credentials = (email = nextEmail()) => ({ name: "EpaDash test user", email, password });
+const bearer = (accessToken: string) => `Bearer ${accessToken}`;
+
+async function messageFor(to: string, purpose: AuthEmail["purpose"]) {
+  return vi.waitFor(() => {
+    const message = sent.find((item) => item.to === to && item.purpose === purpose);
+    if (!message) throw new Error("Expected a captured auth email.");
+    return message;
+  });
+}
+
+async function verify(email: string, invited = false) {
+  const message = await messageFor(email, "EMAIL_VERIFICATION");
+  expect(Boolean(message.setPassword)).toBe(invited);
+  await request(app).post(base + "/verify-email").send({
+    verificationToken: message.token, ...(invited ? { password } : {}),
+  }).expect(204);
+  return message;
+}
+
+async function activeCustomer() {
+  const input = credentials();
+  const registration = await request(app).post(base + "/register").send(input).expect(201);
+  await verify(input.email);
+  return { ...input, id: registration.body.data.accountId as string };
+}
+
+async function login(email: string, secret = password) {
+  const response = await request(app).post(base + "/login").send({ email, password: secret }).expect(200);
+  expect(response.get("Cache-Control")).toBe("no-store");
+  return response.body.data as { accessToken: string; refreshToken: string; expiresInSeconds: number };
+}
+
+describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
+  beforeAll(async () => {
+    if (!testUrl || !/^\/epadash_auth_test_[a-z0-9_]+$/.test(new URL(testUrl).pathname)) {
+      throw new Error("Authentication tests must use a disposable epadash_auth_test_* database.");
+    }
+    database = createDatabase(testUrl);
+    await database.check();
+  });
+  beforeEach(() => {
+    sent = [];
+    log = vi.fn<Logger>();
+    service = createAuthService(database.client, async (email) => { sent.push(email); }, log);
+    app = createApp(database.check, log, service);
+  });
+  afterAll(async () => { await database?.disconnect(); });
+
+  it("registers a customer, hashes the password, and activates only after verified email", async () => {
+    const input = credentials();
+    const response = await request(app).post(base + "/register")
+      .send({ ...input, email: `  ${input.email.toUpperCase()}  ` }).expect(201);
+    expect(response.body.data).toMatchObject({ email: input.email, roles: ["customer"] });
+    expect(response.text).not.toContain(password);
+    const account = await database.client.account.findUniqueOrThrow({
+      where: { id: response.body.data.accountId }, include: { customer: true },
+    });
+    expect(account.customer).not.toBeNull();
+    expect(account.passwordHash).toMatch(/^scrypt-v1:/);
+    expect(account.passwordHash).not.toBe(password);
+    expect(account.statusCode).toBe("pending_verification");
+    await request(app).post(base + "/login").send({ email: input.email, password }).expect(401);
+    const { token } = await messageFor(input.email, "EMAIL_VERIFICATION");
+    const stored = await database.client.authChallenge.findUniqueOrThrow({ where: { tokenHash: digestToken(token) } });
+    expect(stored.tokenHash).not.toBe(token);
+    await request(app).post(base + "/verify-email").send({ verificationToken: token, password }).expect(400);
+    await verify(input.email);
+    await request(app).post(base + "/verify-email").send({ verificationToken: token }).expect(400);
+    const session = await login(input.email);
+    const profile = await request(app).get(base + "/me").set("Authorization", bearer(session.accessToken)).expect(200);
+    expect(profile.body.data).toEqual(response.body.data);
+  });
+
+  it("rejects forged roles, incomplete signup and duplicate normalised emails", async () => {
+    const input = credentials();
+    await request(app).post(base + "/register").send({ ...input, role: "admin" }).expect(400);
+    await request(app).post(base + "/register").send({ ...input, password: "short" }).expect(400);
+    await request(app).post(base + "/register").send(input).expect(201);
+    const res = await request(app).post(base + "/register").send({ ...input, email: input.email.toUpperCase() }).expect(409);
+    expect(res.body.code).toBe("REGISTRATION_CONFLICT");
+    expect(await database.client.account.count({ where: { emailNormalized: input.email } })).toBe(1);
+  });
+
+  it("authorises rider and business invitations with current staff permission and lets recipients choose passwords", async () => {
+    await request(app).post(base + "/register/rider").send({ email: nextEmail(), name: "Rider" }).expect(401);
+    const customer = await activeCustomer();
+    const customerToken = (await login(customer.email)).accessToken;
+    await request(app).post(base + "/register/business").set("Authorization", bearer(customerToken))
+      .send({ email: nextEmail(), name: "Representative", companyName: "EpaDash Clinic" }).expect(403);
+
+    const adminEmail = nextEmail();
+    const admin = await service.register({ role: "admin", name: "Admin fixture", email: adminEmail });
+    await verify(adminEmail, true);
+    const staffToken = (await login(adminEmail)).accessToken;
+    const adminRole = await database.client.role.findUniqueOrThrow({ where: { code: "admin" } });
+    const limitedRole = await database.client.role.create({ data: { code: `limited-${randomUUID()}` } });
+    await database.client.accountRole.delete({ where: { accountId_roleId: { accountId: admin.accountId, roleId: adminRole.id } } });
+    await database.client.accountRole.create({ data: { accountId: admin.accountId, roleId: limitedRole.id } });
+    await request(app).post(base + "/register/rider").set("Authorization", bearer(staffToken))
+      .send({ email: nextEmail(), name: "Rider" }).expect(403);
+    await database.client.accountRole.create({ data: { accountId: admin.accountId, roleId: adminRole.id } });
+
+    const riderEmail = nextEmail();
+    const businessEmail = nextEmail();
+    const rider = await request(app).post(base + "/register/rider").set("Authorization", bearer(staffToken))
+      .send({ email: riderEmail, name: "Rider" }).expect(201);
+    const business = await request(app).post(base + "/register/business").set("Authorization", bearer(staffToken))
+      .send({ email: businessEmail, name: "Representative", companyName: "EpaDash Clinic" }).expect(201);
+    const riderProof = await messageFor(riderEmail, "EMAIL_VERIFICATION");
+    await request(app).post(base + "/verify-email").send({ verificationToken: riderProof.token }).expect(400);
+    await verify(riderEmail, true);
+    await verify(businessEmail, true);
+    await login(riderEmail);
+    await login(businessEmail);
+    expect(await database.client.rider.count({ where: { accountId: rider.body.data.accountId } })).toBe(1);
+    expect(await database.client.businessClient.findFirstOrThrow({
+      where: { designatedAccountId: business.body.data.accountId },
+    })).toMatchObject({ name: "EpaDash Clinic", statusCode: "pending_verification" });
+  });
+
+  it("rotates tokens once and lets a racing logout revoke the resulting session", async () => {
+    const user = await activeCustomer();
+    const original = await login(user.email);
+    const results = await Promise.all([1, 2].map(() => request(app).post(base + "/refresh")
+      .send({ refreshToken: original.refreshToken })));
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 401]);
+    const rotated = results.find(({ status }) => status === 200)!.body.data;
+    expect(rotated.accessToken).not.toBe(original.accessToken);
+    expect(rotated.refreshToken).not.toBe(original.refreshToken);
+    const stored = await database.client.authSession.findUniqueOrThrow({ where: { accessHash: digestToken(rotated.accessToken) } });
+    expect(stored.accessHash).not.toBe(rotated.accessToken);
+    await request(app).get(base + "/me").set("Authorization", bearer(original.accessToken)).expect(401);
+    await request(app).get(base + "/me").set("Authorization", bearer(rotated.accessToken)).expect(200);
+    await request(app).post(base + "/logout").send({ refreshToken: original.refreshToken }).expect(204);
+    await request(app).get(base + "/me").set("Authorization", bearer(rotated.accessToken)).expect(401);
+    await request(app).post(base + "/refresh").send({ refreshToken: rotated.refreshToken }).expect(401);
+    await request(app).post(base + "/logout").send({ refreshToken: original.refreshToken }).expect(204);
+  });
+
+  it.each(["inactive", "suspended"])("rejects login and existing tokens after an account becomes %s", async (statusCode) => {
+    const user = await activeCustomer();
+    const session = await login(user.email);
+    await database.client.account.update({ where: { id: user.id }, data: { statusCode } });
+    for (const email of [user.email, nextEmail()]) {
+      const res = await request(app).post(base + "/login").send({ email, password }).expect(401);
+      expect(res.body).toMatchObject({ code: "INVALID_CREDENTIALS", message: "Email or password could not be verified." });
+    }
+    await request(app).get(base + "/me").set("Authorization", bearer(session.accessToken)).expect(401);
+    await request(app).post(base + "/refresh").send({ refreshToken: session.refreshToken }).expect(401);
+  });
+
+  it("rejects invalid credentials and expired access and refresh tokens", async () => {
+    const user = await activeCustomer();
+    await request(app).post(base + "/login").send({ email: user.email, password: "wrong-password" }).expect(401);
+    const session = await login(user.email);
+    await database.client.authSession.update({
+      where: { accessHash: digestToken(session.accessToken) },
+      data: { createdAt: new Date(Date.now() - 60_000), accessExpiresAt: new Date(Date.now() - 2000),
+        refreshExpiresAt: new Date(Date.now() - 1000) },
+    });
+    await request(app).get(base + "/me").set("Authorization", bearer(session.accessToken)).expect(401);
+    await request(app).post(base + "/refresh").send({ refreshToken: session.refreshToken }).expect(401);
+  });
+
+  it("handles password recovery without disclosing membership and resets only once", async () => {
+    const user = await activeCustomer();
+    const old = await login(user.email);
+    const unknown = await request(app).post(base + "/forgot-password").send({ email: nextEmail() }).expect(202);
+    const known = await request(app).post(base + "/forgot-password").send({ email: user.email }).expect(202);
+    expect(known.text).toBe(unknown.text);
+    const { token } = await messageFor(user.email, "PASSWORD_RESET");
+    await request(app).post(base + "/verify-email").send({ verificationToken: token }).expect(400);
+    const replacement = "replacement-passphrase-2026";
+    const requests = await Promise.all([1, 2].map(() => request(app).post(base + "/reset-password")
+      .send({ resetToken: token, password: replacement })));
+    expect(requests.map(({ status }) => status).sort()).toEqual([204, 400]);
+    await request(app).get(base + "/me").set("Authorization", bearer(old.accessToken)).expect(401);
+    await request(app).post(base + "/refresh").send({ refreshToken: old.refreshToken }).expect(401);
+    await request(app).post(base + "/login").send({ email: user.email, password }).expect(401);
+    await login(user.email, replacement);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(token);
+  });
+
+  it("rejects expired challenges and issues a replacement for a pending account", async () => {
+    const user = credentials();
+    await request(app).post(base + "/register").send(user).expect(201);
+    const first = await messageFor(user.email, "EMAIL_VERIFICATION");
+    await database.client.authChallenge.update({
+      where: { tokenHash: digestToken(first.token) },
+      data: { createdAt: new Date(Date.now() - 60_000), expiresAt: new Date(Date.now() - 1000) },
+    });
+    await request(app).post(base + "/verify-email").send({ verificationToken: first.token }).expect(400);
+    await request(app).post(base + "/resend-verification").send({ email: user.email }).expect(202);
+    const second = await vi.waitFor(() => {
+      const message = sent.find((item) => item.to === user.email && item.token !== first.token);
+      if (!message) throw new Error("Replacement verification message missing.");
+      return message;
+    });
+    await request(app).post(base + "/verify-email").send({ verificationToken: second.token }).expect(204);
+    await login(user.email);
+  });
+
+  it("rate limits repeated challenge requests with the normal error format", async () => {
+    const email = nextEmail();
+    for (let count = 0; count < 10; count++) {
+      await request(app).post(base + "/forgot-password").send({ email }).expect(202);
+    }
+    const response = await request(app).post(base + "/forgot-password").send({ email }).expect(429);
+    expect(response.body).toMatchObject({ code: "RATE_LIMITED", requestId: response.get("X-Request-Id") });
+    expect(response.get("Retry-After")).toBeDefined();
+  });
+});

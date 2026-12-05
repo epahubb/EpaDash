@@ -99,3 +99,66 @@ try {
 The checks verify role grants, append-only rider verification, one current assignment per rider and delivery, retained reassignment history, and multiple bookings for a customer or business. They reject owner mismatches, quote replacement, invalid foreign keys, duplicate references and quote claims, invalid address purpose and coordinates, and invalid currency, amount and quote expiry.
 
 The initial migration and SQL checks passed on two independent fresh PostgreSQL 16 databases. The Prisma model-to-database diff found no drift on either database. A second deployment on each reported no pending migrations.
+
+## Authentication and registration
+
+Task TSK-2026-0163 adds the [authentication OpenAPI contract](docs/api/authentication.openapi.json). It defines the implemented authentication routes under `/api/v1/auth` and extends the frontend contract in [PR #44](https://github.com/epahubb/EpaDash/pull/44).
+
+### Account enrollment and sessions
+
+| Flow | Expected behavior |
+| --- | --- |
+| Customer registration | `POST /register` takes name, email and password. It creates a customer account pending email verification. The customer uses `POST /verify-email` with the token only. |
+| Rider and business onboarding | `POST /register/rider` and `POST /register/business` require an active administrator with `accounts:provision`. Invitations contain no staff-chosen password. The recipient supplies a new password and token to `POST /verify-email`. A business invitation sets its designated account and creates the initial company profile. Company verification remains a separate lifecycle. |
+| Administrator provisioning | A trusted operator runs the local provisioning command below. The administrator completes the same email invitation flow. |
+| Login and session | `POST /login` returns opaque bearer access and refresh tokens under `data`. Access normally expires in 15 minutes. Refresh expires 14 days after login. Refresh rotates both tokens. `POST /logout` revokes that session. `GET /me` requires a current access token and checks account status and current roles. |
+| Verification and recovery | The resend and forgot-password endpoints respond with the same empty 202 for any valid email input. Verification challenges expire after 24 hours and reset challenges after 30 minutes. Successful redemption consumes the outstanding challenges for that purpose. Password reset revokes existing sessions. |
+
+Apply migrations before starting the server. The authentication migration creates the session and challenge records and installs the initial role codes and provisioning permission. Passwords are stored as salted scrypt hashes. The database stores SHA-256 digests of random tokens. Authentication endpoints reject inactive, suspended, and unverified accounts. Tests and logs avoid publishing credentials and tokens.
+
+### Email configuration and administrator bootstrap
+
+Set `AUTH_FRONTEND_URL`, `SMTP_HOST`, `SMTP_PORT`, and `SMTP_FROM` using the settings in `.env.example`. Set `SMTP_USER` and `SMTP_PASSWORD` together when the relay requires them. Use `SMTP_SECURE=true` for implicit TLS. Production requires HTTPS for the frontend and TLS on the mail transport. The frontend needs `/verify-email` and `/reset-password` pages that read the token from the URL fragment, clear the fragment, and POST the token to the corresponding API. The invitation link also carries `mode=invite` so that the verification page requests a password.
+
+Use the provisioning command only from a trusted operator shell with an authorised database connection and configured SMTP relay.
+
+```powershell
+$env:ADMIN_NAME = 'EpaDash Administrator'
+$env:ADMIN_EMAIL = 'admin@example.test'
+npm.cmd run auth:provision-admin
+```
+
+The command queues an email and logs the account ID. A queued message is not a delivery receipt. If the mail fails or the process stops before dispatch, use `POST /resend-verification`. For development without SMTP, use the injected sender in the integration tests. The authentication rate limiter is per process. Configure shared enforcement and trusted proxy handling before scaling the API behind multiple instances.
+
+### Verification against disposable PostgreSQL
+
+Use the same Docker Compose project and port configured during local setup. The test server captures emails in memory and performs real PostgreSQL operations. Create a distinct database for each run.
+
+```powershell
+$testDb = 'epadash_auth_test_' + ([guid]::NewGuid().ToString('N')).Substring(0, 8)
+docker compose exec -T db createdb -U epadash $testDb
+if ($LASTEXITCODE -ne 0) { throw 'Could not create the disposable database' }
+$previousUrl = $env:DATABASE_URL
+try {
+    $env:DATABASE_URL = "postgresql://epadash:epadash_local_only@127.0.0.1:5433/$($testDb)?schema=public"
+    $env:AUTH_TEST_DATABASE_URL = $env:DATABASE_URL
+    npm.cmd run db:migrate
+    if ($LASTEXITCODE -ne 0) { throw 'Migrations failed' }
+    npm.cmd run test:auth
+    if ($LASTEXITCODE -ne 0) { throw 'Auth tests failed' }
+} finally {
+    $env:DATABASE_URL = $previousUrl
+    Remove-Item Env:AUTH_TEST_DATABASE_URL -ErrorAction SilentlyContinue
+}
+```
+
+### Acceptance traceability
+
+| Brief requirement | Evidence |
+| --- | --- |
+| Valid customer, rider and business registration | Registration and invitation routes, normalisation, duplicate rejection and role-specific profile tests. |
+| Secure password storage and credential checks | Salted scrypt, generic login errors, successful login and bad-password tests. |
+| Secure token generation, validation and revocation | Token digests, expiry, PostgreSQL rotation and logout checks, and protected identity endpoint. |
+| Secure password recovery and verification | Purpose-bound, expiring, single-use email challenges, session revocation and concurrent reset tests. |
+| Account status and protected access | Inactive, suspended, unverified and staff-permission cases against the real database. |
+| API testing and documentation | Authentication test file, the OpenAPI document, and local setup, configuration and test instructions above. |
