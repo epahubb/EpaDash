@@ -52,3 +52,50 @@ Use the request ID returned in `X-Request-Id` to correlate an HTTP error with st
 ## Foundation verification
 
 On Node.js 24 with a local PostgreSQL 16 container, a clean npm install, Prisma generation, type check, and build passed. Eight HTTP and configuration tests cover success, failed readiness, request validation, unsupported charset and encodings, and safe error handling. The built server returned 200 for both health endpoints. Stopping PostgreSQL changed readiness to 503 while liveness remained 200, and restarting the container restored readiness to 200. The shutdown handler closed the server and database client successfully. Invalid configuration exited with status 1 and reported the invalid key without exposing its value.
+
+## Initial PostgreSQL migration
+
+The initial migration uses the [reviewed ERD in PR #45](https://github.com/epahubb/EpaDash/pull/45) as its baseline. It creates 14 tables covering accounts, customer and rider profiles, business clients, administrators, roles and permissions, rider verification, delivery requests, and pickup and drop-off snapshots. It also creates pricing rule versions and quotes because a delivery request requires an accepted quote in the ERD.
+
+Run from `backend/` after configuring `.env` and starting PostgreSQL.
+
+```powershell
+npm.cmd run db:validate
+npm.cmd run db:migrate
+npm.cmd run db:status
+npm.cmd run db:generate
+```
+
+`db:migrate` applies the version-controlled migration. A second run against the same database should report that there are no pending migrations. Use reviewed migrations with a direct PostgreSQL connection for deployments. Run the server with its own runtime credentials and configure migration credentials separately.
+
+### Integrity and scope
+
+The SQL migration includes foreign keys, a unique public delivery reference, one delivery per quote, exactly one customer or business owner, a match between the delivery and quote owner and placing account, and address purpose and coordinate checks. Identity, ownership, verification history, dispatch and quote expiry have indexes documented by the ERD. Additional indexes support lookups and foreign-key checks.
+
+The initial schema establishes persistent records. The later booking operation will use a transaction to verify quote expiry and actor authority and write the delivery, both snapshots, parcel, and initial history together. Parcel, shipment history, assignments, payment collection, and notifications belong to follow-on migrations and services. A live health response proves connectivity. It does not certify the presence of the application tables.
+
+### Replay on a disposable database
+
+Use a new local database name for each replay. The SQL check rolls its sample data back. The database and schema persist for inspection.
+
+```powershell
+$testDb = 'epadash_test_' + ([guid]::NewGuid().ToString('N')).Substring(0, 8)
+docker compose exec -T db createdb -U epadash $testDb
+$previousUrl = $env:DATABASE_URL
+try {
+    $env:DATABASE_URL = "postgresql://epadash:epadash_local_only@127.0.0.1:5433/$($testDb)?schema=public"
+    npm.cmd run db:migrate
+    if ($LASTEXITCODE -ne 0) { throw 'Migration failed' }
+    Get-Content -Raw tests/initial-schema.sql | docker compose exec -T db psql -X -U epadash -d $testDb -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw 'Integrity checks failed' }
+    npm.cmd run db:migrate
+    if ($LASTEXITCODE -ne 0) { throw 'Repeat migration failed' }
+    npm.cmd run db:status
+} finally {
+    $env:DATABASE_URL = $previousUrl
+}
+```
+
+The checks verify role grants and rider verification, multiple bookings for a customer or business, rejected owner and quote mismatches, foreign-key enforcement, unique references and quote use, and bad address or quote values.
+
+The initial migration and SQL checks passed on two independent fresh PostgreSQL 16 databases. The Prisma model-to-database diff found no drift on either database. A second deployment on each reported no pending migrations.
