@@ -55,7 +55,7 @@ On Node.js 24 with a local PostgreSQL 16 container, a clean npm install, Prisma 
 
 ## Initial PostgreSQL migration
 
-The initial migration uses the [reviewed ERD in PR #45](https://github.com/epahubb/EpaDash/pull/45) as its baseline. It creates 14 tables covering accounts, customer and rider profiles, business clients, administrators, roles and permissions, rider verification, delivery requests, and pickup and drop-off snapshots. It also creates pricing rule versions and quotes because a delivery request requires an accepted quote in the ERD.
+The initial migration uses the [reviewed ERD in PR #45](https://github.com/epahubb/EpaDash/pull/45) as its baseline. It creates 15 tables covering accounts, customer and rider profiles, business clients, administrators, roles and permissions, rider verification, delivery requests, rider assignments, and pickup and drop-off snapshots. It also creates pricing rule versions and quotes because a delivery request requires an accepted quote in the ERD.
 
 Run from `backend/` after configuring `.env` and starting PostgreSQL.
 
@@ -70,9 +70,9 @@ npm.cmd run db:generate
 
 ### Integrity and scope
 
-The SQL migration includes foreign keys, a unique public delivery reference, one delivery per quote, exactly one customer or business owner, a match between the delivery and quote owner and placing account, and address purpose and coordinate checks. Identity, ownership, verification history, dispatch and quote expiry have indexes documented by the ERD. Additional indexes support lookups and foreign-key checks.
+The SQL migration includes foreign keys, a unique public delivery reference, one delivery per quote, exactly one customer or business owner, a match between the delivery and quote owner and placing account, and address purpose and coordinate checks. The accepted quote, owner and placing account are immutable after booking. Ordinary deletes cannot release a delivery's quote claim. Rider verification decisions are append-only. Assignment history records the rider, delivery and assigning administrator, allows one active row per delivery and rider, and retains closed assignments. Identity, ownership, verification history, dispatch and quote expiry have indexes documented by the ERD. Additional indexes support lookups and foreign-key checks.
 
-The initial schema establishes persistent records. The later booking operation will use a transaction to verify quote expiry and actor authority and write the delivery, both snapshots, parcel, and initial history together. Parcel, shipment history, assignments, payment collection, and notifications belong to follow-on migrations and services. A live health response proves connectivity. It does not certify the presence of the application tables.
+The initial schema establishes persistent records. The later booking operation will use a transaction to verify quote expiry and actor authority and write the delivery, both snapshots, parcel, and initial history together. The dispatch service will check rider eligibility and staff permissions and commit reassignment with its shipment event. Parcel, shipment status history, payment collection, and notifications belong to follow-on migrations and services. A live health response proves connectivity. It does not certify the presence of the application tables.
 
 ### Replay on a disposable database
 
@@ -96,6 +96,6 @@ try {
 }
 ```
 
-The checks verify role grants and rider verification, multiple bookings for a customer or business, rejected owner and quote mismatches, foreign-key enforcement, unique references and quote use, and bad address or quote values.
+The checks verify role grants, append-only rider verification, one current assignment per rider and delivery, retained reassignment history, and multiple bookings for a customer or business. They reject owner mismatches, quote replacement, invalid foreign keys, duplicate references and quote claims, invalid address purpose and coordinates, and invalid currency, amount and quote expiry.
 
 The initial migration and SQL checks passed on two independent fresh PostgreSQL 16 databases. The Prisma model-to-database diff found no drift on either database. A second deployment on each reported no pending migrations.

@@ -45,6 +45,7 @@ model Rider {
   availabilityUpdatedAt DateTime            @default(now()) @map("availability_updated_at") @db.Timestamptz(6)
   account               Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
   verifications         RiderVerification[]
+  assignments           RiderAssignment[]
 
   @@map("rider")
 }
@@ -68,6 +69,7 @@ model Administrator {
   accountId     String              @unique @map("account_id") @db.Uuid
   account       Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
   verifications RiderVerification[]
+  assignments   RiderAssignment[]
 
   @@map("administrator")
 }
@@ -117,8 +119,8 @@ model RiderVerification {
   decisionCode String        @map("decision_code")
   decidedAt    DateTime      @default(now()) @map("decided_at") @db.Timestamptz(6)
   reason       String?
-  rider        Rider         @relation(fields: [riderId], references: [id], onDelete: Restrict)
-  reviewer     Administrator @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  rider        Rider         @relation(fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reviewer     Administrator @relation(fields: [reviewerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([riderId, decidedAt(sort: Desc), id(sort: Desc)])
   @@index([reviewerId])
@@ -178,6 +180,7 @@ model DeliveryRequest {
   customer          Customer?         @relation(fields: [customerId], references: [id], onDelete: Restrict)
   business          BusinessClient?   @relation(fields: [businessId], references: [id], onDelete: Restrict)
   addresses         DeliveryAddress[]
+  assignments       RiderAssignment[]
 
   @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([businessId, createdAt(sort: Desc), id(sort: Desc)])
@@ -197,4 +200,21 @@ model DeliveryAddress {
 
   @@id([deliveryId, purpose])
   @@map("delivery_address")
+}
+
+model RiderAssignment {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deliveryId        String          @map("delivery_id") @db.Uuid
+  riderId           String          @map("rider_id") @db.Uuid
+  assignedByAdminId String          @map("assigned_by_admin_id") @db.Uuid
+  assignedAt        DateTime        @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  endedAt           DateTime?       @map("ended_at") @db.Timestamptz(6)
+  delivery          DeliveryRequest @relation(fields: [deliveryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rider             Rider           @relation(fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignedBy        Administrator   @relation(fields: [assignedByAdminId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([deliveryId, id])
+  @@index([riderId, endedAt, assignedAt])
+  @@index([assignedByAdminId])
+  @@map("rider_assignment")
 }

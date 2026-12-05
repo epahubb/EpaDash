@@ -152,6 +152,18 @@ CREATE TABLE "delivery_address" (
     CONSTRAINT "delivery_address_pkey" PRIMARY KEY ("delivery_id","purpose")
 );
 
+-- CreateTable
+CREATE TABLE "rider_assignment" (
+    "id" UUID NOT NULL DEFAULT gen_random_uuid(),
+    "delivery_id" UUID NOT NULL,
+    "rider_id" UUID NOT NULL,
+    "assigned_by_admin_id" UUID NOT NULL,
+    "assigned_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "ended_at" TIMESTAMPTZ(6),
+
+    CONSTRAINT "rider_assignment_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "account_email_normalized_key" ON "account"("email_normalized");
 
@@ -218,6 +230,15 @@ CREATE INDEX "delivery_request_current_status_code_created_at_id_idx" ON "delive
 -- CreateIndex
 CREATE INDEX "delivery_request_placed_by_account_id_idx" ON "delivery_request"("placed_by_account_id");
 
+-- CreateIndex
+CREATE INDEX "rider_assignment_rider_id_ended_at_assigned_at_idx" ON "rider_assignment"("rider_id", "ended_at", "assigned_at");
+
+-- CreateIndex
+CREATE INDEX "rider_assignment_assigned_by_admin_id_idx" ON "rider_assignment"("assigned_by_admin_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "rider_assignment_delivery_id_id_key" ON "rider_assignment"("delivery_id", "id");
+
 -- AddForeignKey
 ALTER TABLE "customer" ADD CONSTRAINT "customer_account_id_fkey" FOREIGN KEY ("account_id") REFERENCES "account"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
@@ -243,10 +264,10 @@ ALTER TABLE "role_permission" ADD CONSTRAINT "role_permission_role_id_fkey" FORE
 ALTER TABLE "role_permission" ADD CONSTRAINT "role_permission_permission_code_fkey" FOREIGN KEY ("permission_code") REFERENCES "permission"("code") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "rider_verification" ADD CONSTRAINT "rider_verification_rider_id_fkey" FOREIGN KEY ("rider_id") REFERENCES "rider"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "rider_verification" ADD CONSTRAINT "rider_verification_rider_id_fkey" FOREIGN KEY ("rider_id") REFERENCES "rider"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- AddForeignKey
-ALTER TABLE "rider_verification" ADD CONSTRAINT "rider_verification_reviewer_id_fkey" FOREIGN KEY ("reviewer_id") REFERENCES "administrator"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "rider_verification" ADD CONSTRAINT "rider_verification_reviewer_id_fkey" FOREIGN KEY ("reviewer_id") REFERENCES "administrator"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- AddForeignKey
 ALTER TABLE "delivery_quote" ADD CONSTRAINT "delivery_quote_rate_version_id_fkey" FOREIGN KEY ("rate_version_id") REFERENCES "pricing_rule_version"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -275,6 +296,14 @@ ALTER TABLE "delivery_request" ADD CONSTRAINT "delivery_request_business_id_fkey
 -- AddForeignKey
 ALTER TABLE "delivery_address" ADD CONSTRAINT "delivery_address_delivery_id_fkey" FOREIGN KEY ("delivery_id") REFERENCES "delivery_request"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
+-- AddForeignKey
+ALTER TABLE "rider_assignment" ADD CONSTRAINT "rider_assignment_delivery_id_fkey" FOREIGN KEY ("delivery_id") REFERENCES "delivery_request"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "rider_assignment" ADD CONSTRAINT "rider_assignment_rider_id_fkey" FOREIGN KEY ("rider_id") REFERENCES "rider"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+
+-- AddForeignKey
+ALTER TABLE "rider_assignment" ADD CONSTRAINT "rider_assignment_assigned_by_admin_id_fkey" FOREIGN KEY ("assigned_by_admin_id") REFERENCES "administrator"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 -- Business and shipment rules that Prisma's datamodel cannot express.
 ALTER TABLE "account"
@@ -322,13 +351,26 @@ CREATE TRIGGER "delivery_quote_scope_immutable"
 
 CREATE FUNCTION "check_delivery_quote_scope"() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    quote_scope "delivery_quote"%ROWTYPE;
 BEGIN
-    IF EXISTS (
-        SELECT 1 FROM "delivery_quote" q
-        WHERE q."id" = NEW."quote_id"
-          AND ROW(NEW."placed_by_account_id", NEW."customer_id", NEW."business_id")
-              IS DISTINCT FROM ROW(q."requested_by_account_id", q."customer_id", q."business_id")
-    ) THEN
+    IF TG_OP = 'UPDATE' THEN
+        IF ROW(NEW."quote_id", NEW."placed_by_account_id", NEW."customer_id", NEW."business_id")
+           IS DISTINCT FROM ROW(OLD."quote_id", OLD."placed_by_account_id", OLD."customer_id", OLD."business_id") THEN
+            RAISE EXCEPTION 'Accepted quote, placing account and delivery owner are immutable' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    -- Let the named ownership CHECK report invalid cardinality.
+    IF num_nonnulls(NEW."customer_id", NEW."business_id") <> 1 THEN
+        RETURN NEW;
+    END IF;
+    SELECT * INTO quote_scope FROM "delivery_quote" WHERE "id" = NEW."quote_id" FOR KEY SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Accepted quote does not exist' USING ERRCODE = '23503', CONSTRAINT = 'delivery_request_quote_id_fkey';
+    END IF;
+    IF ROW(NEW."placed_by_account_id", NEW."customer_id", NEW."business_id")
+       IS DISTINCT FROM ROW(quote_scope."requested_by_account_id", quote_scope."customer_id", quote_scope."business_id") THEN
         RAISE EXCEPTION 'Delivery owner and placing account must match the quote' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -338,5 +380,49 @@ $$;
 CREATE TRIGGER "delivery_request_quote_scope"
     BEFORE INSERT OR UPDATE OF "quote_id", "placed_by_account_id", "customer_id", "business_id" ON "delivery_request"
     FOR EACH ROW EXECUTE FUNCTION "check_delivery_quote_scope"();
+
+CREATE FUNCTION "prevent_record_removal"() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION '% does not permit % through ordinary record writes', TG_TABLE_NAME, TG_OP USING ERRCODE = '23514';
+END;
+$$;
+
+CREATE TRIGGER "delivery_request_preserve_quote_claim"
+    BEFORE DELETE ON "delivery_request"
+    FOR EACH ROW EXECUTE FUNCTION "prevent_record_removal"();
+
+CREATE TRIGGER "rider_verification_append_only"
+    BEFORE UPDATE OR DELETE ON "rider_verification"
+    FOR EACH ROW EXECUTE FUNCTION "prevent_record_removal"();
+
+ALTER TABLE "rider_assignment"
+    ADD CONSTRAINT "rider_assignment_end_time_check"
+        CHECK ("ended_at" IS NULL OR "ended_at" >= "assigned_at");
+
+CREATE UNIQUE INDEX "rider_assignment_one_active_per_delivery"
+    ON "rider_assignment" ("delivery_id") WHERE "ended_at" IS NULL;
+CREATE UNIQUE INDEX "rider_assignment_one_active_per_rider"
+    ON "rider_assignment" ("rider_id") WHERE "ended_at" IS NULL;
+
+CREATE FUNCTION "preserve_rider_assignment_history"() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF ROW(NEW."id", NEW."delivery_id", NEW."rider_id", NEW."assigned_by_admin_id", NEW."assigned_at")
+       IS DISTINCT FROM ROW(OLD."id", OLD."delivery_id", OLD."rider_id", OLD."assigned_by_admin_id", OLD."assigned_at")
+       OR (OLD."ended_at" IS NOT NULL AND NEW."ended_at" IS DISTINCT FROM OLD."ended_at") THEN
+        RAISE EXCEPTION 'Preserve existing assignment history and append a replacement' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER "rider_assignment_preserve_history"
+    BEFORE UPDATE ON "rider_assignment"
+    FOR EACH ROW EXECUTE FUNCTION "preserve_rider_assignment_history"();
+
+CREATE TRIGGER "rider_assignment_preserve_history_on_delete"
+    BEFORE DELETE ON "rider_assignment"
+    FOR EACH ROW EXECUTE FUNCTION "prevent_record_removal"();
 
 COMMIT;
