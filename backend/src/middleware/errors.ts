@@ -31,6 +31,14 @@ export function handleErrors(logger: Logger): ErrorRequestHandler {
       });
       return;
     }
+    if (error?.type === "charset.unsupported" || error?.type === "encoding.unsupported") {
+      res.status(415).json({
+        code: "UNSUPPORTED_MEDIA_TYPE",
+        message: "The request body uses an unsupported charset or encoding.",
+        requestId,
+      });
+      return;
+    }
     logger("error", "http.unexpected_error", { requestId });
     res.status(500).json({ code: "INTERNAL_ERROR", message: "An unexpected error occurred.", requestId });
   };

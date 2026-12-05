@@ -67,4 +67,17 @@ describe("HTTP foundation", () => {
     expect(logger).toHaveBeenCalledWith("error", "http.unexpected_error", { requestId: response.get("X-Request-Id") });
     expect(JSON.stringify(logger.mock.calls)).not.toContain("private-value");
   });
+
+  it.each([
+    ["Content-Type", "application/json; charset=iso-8859-1"],
+    ["Content-Encoding", "unsupported"],
+  ])("returns 415 for an unsupported %s without logging an internal failure", async (header, value) => {
+    const logger = vi.fn();
+    const response = await request(createApp(vi.fn(), logger)).post("/api/v1/missing")
+      .type("json").set(header, value).send("{}").expect(415);
+    expect(response.body).toMatchObject({
+      code: "UNSUPPORTED_MEDIA_TYPE", requestId: response.get("X-Request-Id"),
+    });
+    expect(logger).not.toHaveBeenCalledWith("error", "http.unexpected_error", expect.anything());
+  });
 });
