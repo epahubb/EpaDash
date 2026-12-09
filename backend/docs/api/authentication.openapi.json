@@ -634,7 +634,7 @@
         ],
         "operationId": "verifyEmail",
         "summary": "Verify an email address or accept an invitation",
-        "description": "For new accounts, supply the token and choose a new password to prove ownership and activate the account. Existing accounts without pending credential setup may verify using only their token.",
+        "description": "Supply the token and choose a new password to prove ownership and activate the account. This applies to new and existing unverified accounts.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -683,7 +683,8 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Opaque EpaDash access token."
+        "bearerFormat": "JWT",
+        "description": "Short-lived signed EpaDash access token. The server checks its signature, claims and live session."
       }
     },
     "headers": {
@@ -848,7 +849,8 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "verificationToken"
+          "verificationToken",
+          "password"
         ],
         "properties": {
           "verificationToken": {
@@ -861,7 +863,7 @@
             "minLength": 12,
             "maxLength": 128,
             "writeOnly": true,
-            "description": "Required for new customer registrations and staff invitations. Omit only for an email verification link that does not request credential setup."
+            "description": "Fresh password chosen by the verified mailbox holder."
           }
         }
       },

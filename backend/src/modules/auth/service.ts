@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
 import { HttpError } from "../../middleware/errors.js";
 import type { Logger } from "../../middleware/logging.js";
 import { createToken, digestToken, hashPassword, tokenPattern, verifyPassword } from "./credentials.js";
 import type { AuthEmail, SendAuthEmail } from "./email.js";
+import { createAccessTokens } from "./access-tokens.js";
 
 const accessLifetime = 15 * 60;
 const refreshLifetimeMs = 14 * 24 * 60 * 60 * 1000;
@@ -50,22 +52,8 @@ async function lockAccount(tx: Prisma.TransactionClient, id: string) {
   await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${id}::uuid FOR UPDATE`;
 }
 
-function sessionTokens(refreshExpiresAt: Date, now: Date) {
-  const accessToken = createToken();
-  const refreshToken = createToken();
-  const expiresInSeconds = Math.min(accessLifetime, Math.max(0, Math.floor((refreshExpiresAt.getTime() - now.getTime()) / 1000)));
-  return {
-    body: { accessToken, refreshToken, expiresInSeconds },
-    refreshHash: digestToken(refreshToken),
-    hashes: {
-      accessHash: digestToken(accessToken),
-      accessExpiresAt: new Date(now.getTime() + expiresInSeconds * 1000),
-    },
-  };
-}
-
 async function createChallenge(
-  tx: Prisma.TransactionClient, account: AccountIdentity & { credentialSetupRequired: boolean }, purpose: ChallengePurpose,
+  tx: Prisma.TransactionClient, account: AccountIdentity, purpose: ChallengePurpose,
 ): Promise<AuthEmail> {
   const token = createToken();
   await tx.authChallenge.create({
@@ -77,10 +65,23 @@ async function createChallenge(
       expiresAt: new Date(Date.now() + challengeLifetimeMs[purpose]),
     },
   });
-  return { to: account.emailNormalized, purpose, token, setPassword: account.credentialSetupRequired };
+  return { to: account.emailNormalized, purpose, token, setPassword: purpose === "EMAIL_VERIFICATION" };
 }
 
-export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, log: Logger) {
+export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, log: Logger, accessTokenKey: Uint8Array) {
+  const accessTokens = createAccessTokens(accessTokenKey);
+
+  async function sessionTokens(accountId: string, sessionId: string, refreshExpiresAt: Date, now: Date) {
+    const issuedAt = Math.floor(now.getTime() / 1000);
+    const expiresAt = Math.min(issuedAt + accessLifetime, Math.floor(refreshExpiresAt.getTime() / 1000));
+    const accessToken = await accessTokens.issue(accountId, sessionId, issuedAt, expiresAt);
+    const refreshToken = createToken();
+    return {
+      body: { accessToken, refreshToken, expiresInSeconds: expiresAt - issuedAt },
+      refreshHash: digestToken(refreshToken),
+      hashes: { accessHash: digestToken(accessToken), accessExpiresAt: new Date(expiresAt * 1000) },
+    };
+  }
   // Reply to public recovery requests before the account lookup or mail send.
   function deliver(purpose: ChallengePurpose, work: () => Promise<AuthEmail | undefined>) {
     setImmediate(() => {
@@ -135,10 +136,11 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
       if (!account || !canAuthenticate(account) || account.passwordHash !== match.passwordHash) throw invalidLogin();
       const now = new Date();
       const refreshExpiresAt = new Date(now.getTime() + refreshLifetimeMs);
-      const tokens = sessionTokens(refreshExpiresAt, now);
+      const sessionId = randomUUID();
+      const tokens = await sessionTokens(account.id, sessionId, refreshExpiresAt, now);
       await tx.authSession.create({
         data: {
-          accountId: account.id, refreshExpiresAt, ...tokens.hashes,
+          id: sessionId, accountId: account.id, refreshExpiresAt, ...tokens.hashes,
           refreshTokens: { create: { tokenHash: tokens.refreshHash } },
         },
       });
@@ -162,7 +164,7 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
           || !canAuthenticate(tokenRecord.session.account)) {
         throw invalidRefresh();
       }
-      const tokens = sessionTokens(tokenRecord.session.refreshExpiresAt, now);
+      const tokens = await sessionTokens(tokenRecord.session.accountId, tokenRecord.sessionId, tokenRecord.session.refreshExpiresAt, now);
       await tx.authRefreshToken.update({ where: { tokenHash: refreshHash }, data: { consumedAt: now } });
       await tx.authSession.update({
         where: { id: tokenRecord.sessionId },
@@ -189,11 +191,13 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
   }
 
   async function authenticate(token: string) {
-    const session = await db.authSession.findUnique({
+    const claims = await accessTokens.verify(token);
+    const session = claims && await db.authSession.findUnique({
       where: { accessHash: digestToken(token) },
       include: { account: { include: roleDetails } },
     });
-    if (!session || session.revokedAt || session.accessExpiresAt <= new Date() || !canAuthenticate(session.account)) {
+    if (!claims || !session || session.id !== claims.sessionId || session.accountId !== claims.accountId
+        || session.revokedAt || session.accessExpiresAt <= new Date() || !canAuthenticate(session.account)) {
       throw new HttpError(401, "UNAUTHENTICATED", "A valid access token is required.");
     }
     const account = session.account;
@@ -244,14 +248,15 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
         if (account.emailVerifiedAt || !["pending_verification", "active"].includes(account.statusCode)) {
           throw invalidChallenge(purpose);
         }
-        if (account.credentialSetupRequired !== Boolean(passwordHash)) throw invalidChallenge(purpose);
+        if (!passwordHash) throw invalidChallenge(purpose);
         await tx.account.update({
           where: { id: account.id },
           data: {
             emailVerifiedAt: now, statusCode: "active", credentialSetupRequired: false,
-            ...(passwordHash ? { passwordHash } : {}),
+            passwordHash,
           },
         });
+        await tx.authSession.updateMany({ where: { accountId: account.id, revokedAt: null }, data: { revokedAt: now } });
       }
       await tx.authChallenge.updateMany({
         where: { accountId: account.id, purpose, consumedAt: null }, data: { consumedAt: now },

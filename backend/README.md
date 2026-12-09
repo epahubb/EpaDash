@@ -104,7 +104,7 @@ The initial migration and SQL checks passed on two independent fresh PostgreSQL 
 
 Task TSK-2026-0163 adds the [authentication OpenAPI contract](docs/api/authentication.openapi.json). It defines the implemented authentication routes under `/api/v1/auth` and extends the frontend contract in [PR #44](https://github.com/epahubb/EpaDash/pull/44).
 
-Architecture v1.4 §3.1 describes signed access tokens. The implemented design uses opaque bearer tokens with a PostgreSQL session lookup on protected requests. The lookup enforces current account status and revocation. Clients send the token as issued and use `data.expiresInSeconds` for expiry.
+Architecture v1.4 §3.1 uses short-lived signed access tokens. The API verifies the signature, issuer, audience, token type, expiry and account and session claims. The PostgreSQL lookup enforces current account status and revocation. Clients send the token as issued and use `data.expiresInSeconds` for expiry.
 
 ### Account enrollment and sessions
 
@@ -113,12 +113,16 @@ Architecture v1.4 §3.1 describes signed access tokens. The implemented design u
 | Customer registration | `POST /register` takes name and email. It accepts the earlier password field for client compatibility and ignores its value. The customer proves mailbox ownership and chooses their password together through `POST /verify-email`. An unsolicited signup can be claimed through `POST /resend-verification` without using the original caller's password. |
 | Rider and business onboarding | `POST /register/rider` and `POST /register/business` require an active administrator with `accounts:provision`. Invitations contain no staff-chosen password. The recipient supplies a new password and token to `POST /verify-email`. A business invitation sets its designated account and creates the initial company profile. Company verification remains a separate lifecycle. |
 | Administrator provisioning | A trusted operator runs the local provisioning command below. The administrator completes the same email invitation flow. |
-| Login and session | `POST /login` returns opaque bearer access and refresh tokens under `data`. Access normally expires in 15 minutes. Refresh expires 14 days after login. Refresh rotates both tokens. `POST /logout` revokes that session. `GET /me` requires a current access token and checks account status and current roles. |
+| Login and session | `POST /login` returns a signed JWT access token and an opaque refresh token under `data`. Access normally expires in 15 minutes. Refresh expires 14 days after login. Refresh rotates both tokens. `POST /logout` revokes that session. `GET /me` requires a current access token and checks account status and current roles. |
 | Verification and recovery | The resend and forgot-password endpoints respond with the same empty 202 for any valid email input. Verification challenges expire after 24 hours and reset challenges after 30 minutes. Successful redemption consumes the outstanding challenges for that purpose. Password reset revokes existing sessions. |
 
 Apply migrations before starting the server. The authentication migration creates the session and challenge records and installs the initial role codes and provisioning permission. Passwords are stored as salted scrypt hashes. The database stores SHA-256 digests of random tokens. Authentication endpoints reject inactive, suspended, and unverified accounts. Tests and logs avoid publishing credentials and tokens.
 
+The enrollment migration marks eligible unverified accounts as requiring password setup. Email verification requires a new password and revokes any older sessions for the account. Users with an older verification link can request a replacement through `POST /resend-verification`.
+
 ### Email configuration and administrator bootstrap
+
+Set `AUTH_ACCESS_TOKEN_SECRET` to 32 random bytes encoded as 64 hexadecimal characters in production. Supply the same environment-specific secret to each API instance. A local process without a configured value generates a temporary key, so its access tokens become invalid on restart. A still-valid refresh token can obtain a newly signed access token.
 
 Set `AUTH_FRONTEND_URL`, `SMTP_HOST`, `SMTP_PORT`, and `SMTP_FROM` using the settings in `.env.example`. Set `SMTP_USER` and `SMTP_PASSWORD` together when the relay requires them. Use `SMTP_SECURE=true` for implicit TLS. Production requires HTTPS for the frontend and TLS on the mail transport. The frontend needs `/verify-email` and `/reset-password` pages that read the token from the URL fragment, clear the fragment, and POST the token to the corresponding API. New enrollment links carry `mode=set-password` so the verification screen requests a password.
 
@@ -176,7 +180,7 @@ Test references below refer to named cases in [tests/auth.test.ts](tests/auth.te
 | AUTH-04 | Login for all four roles in `service.ts` | Customer registration, invitation, invalid credentials and status cases | Verified | — |
 | AUTH-05 | Logout and session invalidation in `service.ts` | Rotation, revoked-session replay and concurrent logout/refresh cases | Verified | — |
 | AUTH-06 | Salted scrypt hashing and verification in `credentials.ts` | Stored hash check, successful login, wrong password and legacy password rejection | Verified | — |
-| AUTH-07 | Token issuance, digest storage and rotation in `credentials.ts` and `service.ts` | Rotation, digest, expiry, concurrent logout and revoked-session cases | Verified | — |
+| AUTH-07 | Signed access tokens in `access-tokens.ts` and token issuance, digest storage and rotation in `service.ts` | Signed claims, key verification, rotation, digest, expiry, concurrent logout and revoked-session cases | Verified | Production requires a shared signing key for API replicas. |
 | AUTH-08 | Enumeration-resistant password recovery request in `routes.ts` and `service.ts` | Known and unknown addresses return the same response in the recovery case | Verified | — |
 | AUTH-09 | Single-use password reset with session revocation in `service.ts` | Concurrent reset, purpose mismatch, old password and old session checks | Verified | — |
 | AUTH-10 | Email verification and SMTP integration in `service.ts` and `email.ts` | Verification, resend and expiry cases plus local SMTP link check | Verified | Live provider delivery is pending relay credentials. |
@@ -184,4 +188,4 @@ Test references below refer to named cases in [tests/auth.test.ts](tests/auth.te
 | AUTH-12 | Validation, error mapping and per-process rate limits in `routes.ts` | Invalid signup data, bad credentials, unusable opaque tokens and rate-limit cases | Verified | Shared rate limits are needed for a multi-instance deployment. |
 | AUTH-13 | Account status enforcement in `service.ts` | Unverified, inactive and suspended account cases at login, refresh and protected requests | Verified | — |
 
-The final local run passed all 21 tests, including 13 authentication cases on fresh PostgreSQL. Prisma found no schema drift, the OpenAPI lint passed with example checks enabled, and a local SMTP sink received both account setup and password reset links. Submission and frontend integration review are separate handoff steps.
+The final local run passed 15 authentication tests on fresh PostgreSQL 16 and eight foundation tests. All three migrations applied and Prisma reported the database was up to date. An upgrade fixture verified that the enrollment migration marks existing unverified active and pending accounts for password setup. Both OpenAPI contracts passed validation. An earlier local SMTP sink run captured account setup and password reset links.

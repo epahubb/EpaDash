@@ -5,15 +5,17 @@ import { log } from "../../middleware/logging.js";
 import { createEmailSender } from "./email.js";
 import { invitation } from "./routes.js";
 import { createAuthService } from "./service.js";
+import { readAccessTokenKey } from "./access-tokens.js";
 
 async function provision() {
   const env = readEnvironment(process.env);
+  const accessTokenKey = readAccessTokenKey(process.env, env.NODE_ENV === "production");
   if (!process.env.SMTP_HOST) throw new Error("Missing or invalid configuration: SMTP_HOST");
   const { values } = requireInvitation();
   const sendEmail = createEmailSender(process.env, env.NODE_ENV === "production");
   const database = createDatabase(env.DATABASE_URL);
   try {
-    const service = createAuthService(database.client, sendEmail, log);
+    const service = createAuthService(database.client, sendEmail, log, accessTokenKey);
     const result = await service.register({ ...values, role: "admin" });
     log("info", "auth.admin_invitation_queued", { accountId: result.accountId });
   } finally {

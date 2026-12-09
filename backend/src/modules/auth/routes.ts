@@ -16,7 +16,7 @@ const loginRequest = z.strictObject({ email, password: z.string().min(1).max(128
 const refreshRequest = z.strictObject({ refreshToken: z.string().min(1) });
 const requestEmail = z.strictObject({ email });
 const resetRequest = z.strictObject({ resetToken: z.string().min(1), password });
-const verificationRequest = z.strictObject({ verificationToken: proofToken, password: password.optional() });
+const verificationRequest = z.strictObject({ verificationToken: proofToken, password });
 
 type AuthPrincipal = Awaited<ReturnType<AuthService["authenticate"]>>;
 
@@ -31,7 +31,7 @@ declare global {
 export function createAuthenticate(service: AuthService): RequestHandler {
   return async (req, res, next) => {
     const header = req.get("Authorization") ?? "";
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(header)?.[1];
+    const token = /^Bearer ([A-Za-z0-9_.-]{1,2048})$/i.exec(header)?.[1];
     if (!token) throw new HttpError(401, "UNAUTHENTICATED", "A valid access token is required.");
     res.locals.auth = await service.authenticate(token);
     next();

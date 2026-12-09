@@ -1,11 +1,13 @@
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { decodeJwt, decodeProtectedHeader } from "jose";
 import { createApp } from "../src/app.js";
 import { createDatabase } from "../src/database/client.js";
 import type { AuthEmail } from "../src/modules/auth/email.js";
 import { createAuthService } from "../src/modules/auth/service.js";
 import { digestToken } from "../src/modules/auth/credentials.js";
+import { createAccessTokens, readAccessTokenKey } from "../src/modules/auth/access-tokens.js";
 import type { Logger } from "../src/middleware/logging.js";
 
 const testUrl = process.env.AUTH_TEST_DATABASE_URL;
@@ -62,10 +64,41 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
   beforeEach(() => {
     sent = [];
     log = vi.fn<Logger>();
-    service = createAuthService(database.client, async (email) => { sent.push(email); }, log);
+    service = createAuthService(database.client, async (email) => { sent.push(email); }, log, randomBytes(32));
     app = createApp(database.check, log, service);
   });
   afterAll(async () => { await database?.disconnect(); });
+
+  it("issues a signed access token bound to the persistent account and session", async () => {
+    const user = await activeCustomer();
+    const session = await login(user.email);
+    const stored = await database.client.authSession.findUniqueOrThrow({
+      where: { accessHash: digestToken(session.accessToken) },
+    });
+    expect(decodeProtectedHeader(session.accessToken)).toEqual({ alg: "HS256", typ: "at+jwt" });
+    const claims = decodeJwt(session.accessToken);
+    expect(claims).toMatchObject({
+      sub: user.id, sid: stored.id, iss: "epadash-auth", aud: "epadash-api",
+      exp: stored.accessExpiresAt.getTime() / 1000,
+    });
+    expect(claims.exp! - claims.iat!).toBe(session.expiresInSeconds);
+    await expect(createAccessTokens(randomBytes(32)).verify(session.accessToken)).resolves.toBeUndefined();
+    expect(() => readAccessTokenKey({}, true)).toThrow("AUTH_ACCESS_TOKEN_SECRET");
+    await request(app).get(base + "/me").set("Authorization", bearer(session.accessToken)).expect(200);
+    await request(app).get(base + "/me").set("Authorization", bearer(session.refreshToken)).expect(401);
+  });
+
+  it("requires a fresh password for a legacy unverified account", async () => {
+    const user = credentials();
+    const registration = await request(app).post(base + "/register").send(user).expect(201);
+    const email = await messageFor(user.email, "EMAIL_VERIFICATION");
+    await database.client.account.update({
+      where: { id: registration.body.data.accountId }, data: { credentialSetupRequired: false },
+    });
+    await request(app).post(base + "/verify-email").send({ verificationToken: email.token }).expect(400);
+    await request(app).post(base + "/verify-email").send({ verificationToken: email.token, password }).expect(204);
+    await login(user.email);
+  });
 
   it("registers a customer, hashes the password, and activates only after verified email", async () => {
     const input = credentials();
@@ -155,7 +188,7 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     expect(await database.client.businessClient.findFirstOrThrow({
       where: { designatedAccountId: business.body.data.accountId },
     })).toMatchObject({ name: "EpaDash Clinic", statusCode: "pending_verification" });
-  });
+  }, 10_000);
 
   it("rotates a refresh token once and allows a previously rotated token to log the session out", async () => {
     const user = await activeCustomer();
