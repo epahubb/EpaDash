@@ -1,6 +1,6 @@
 # EpaDash backend
 
-Node.js 24, TypeScript, Express, Prisma, PostgreSQL, Zod and Vitest implement the backend foundation described in [the architecture review](https://github.com/epahubb/EpaDash/pull/41).
+Node.js 24, TypeScript, Express, Prisma, PostgreSQL, Zod and Vitest implement the backend foundation described in [approved architecture v1.4](https://github.com/epahubb/EpaDash/pull/52).
 
 ## Local setup
 
@@ -28,6 +28,10 @@ The [system health OpenAPI definition](docs/api/system-health.openapi.json) docu
 
 The PostgreSQL host port is 5433 by default. If it is in use, update `POSTGRES_PORT` and the port in `DATABASE_URL` in `.env` together. To change the API port, update `PORT` and the URLs you use for checks. Set the deployment environment explicitly and inject credentials through the environment. Keep development Compose credentials local.
 
+For production, supply the runtime PostgreSQL URL through the environment and include `sslmode=verify-full`. Use the database hostname on its certificate and configure its trusted CA where required. One Prisma pool serves the API process. Set `DB_POOL_MAX` (default 10) and `DB_STATEMENT_TIMEOUT_MS` (default 3000) to fit the environment's connection and statement budgets. Reserve headroom for all replicas, worker pools, and migration sessions.
+
+This task covers the HTTP and database foundation in architecture §§2, 7 and 11. The deployment topology, release pipeline, domain modules and worker entry points belong to their implementation tasks. The API's readiness endpoint checks PostgreSQL. Configure ingress to use that probe and to stop routing traffic when a replica shuts down.
+
 ## Checks
 
 ```powershell
@@ -51,7 +55,7 @@ Use the request ID returned in `X-Request-Id` to correlate an HTTP error with st
 
 ## Foundation verification
 
-On Node.js 24 with a local PostgreSQL 16 container, a clean npm install, Prisma generation, type check, and build passed. Eight HTTP and configuration tests cover success, failed readiness, request validation, unsupported charset and encodings, and safe error handling. The built server returned 200 for both health endpoints. Stopping PostgreSQL changed readiness to 503 while liveness remained 200, and restarting the container restored readiness to 200. The shutdown handler closed the server and database client successfully. Invalid configuration exited with status 1 and reported the invalid key without exposing its value.
+On Node.js 24 with a local PostgreSQL 16 container, a clean npm install, Prisma generation, type check, and build passed. Nine HTTP and configuration tests cover success, failed readiness, request validation, unsupported charset and encodings, and safe error handling. The built server returned 200 for both health endpoints. Stopping PostgreSQL changed readiness to 503 while liveness remained 200, and restarting the container restored readiness to 200. The shutdown handler closed the server and database client successfully. Invalid configuration exited with status 1 and reported the invalid key without exposing its value.
 
 ## Initial PostgreSQL migration
 

@@ -1,11 +1,14 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client.js";
 
-export function createDatabase(databaseUrl: string) {
+export function createDatabase(databaseUrl: string, poolMax: number, statementTimeoutMs: number) {
+  const url = new URL(databaseUrl);
+  url.searchParams.set("statement_timeout", String(statementTimeoutMs));
   const adapter = new PrismaPg({
-    connectionString: databaseUrl,
+    connectionString: url.toString(),
+    max: poolMax,
     connectionTimeoutMillis: 3000,
-    query_timeout: 3000,
+    query_timeout: statementTimeoutMs,
   });
   const client = new PrismaClient({ adapter });
   return {
