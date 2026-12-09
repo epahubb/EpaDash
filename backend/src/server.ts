@@ -5,7 +5,7 @@ import { log } from "./middleware/logging.js";
 
 function start() {
   const env = readEnvironment(process.env);
-  const database = createDatabase(env.DATABASE_URL);
+  const database = createDatabase(env.DATABASE_URL, env.DB_POOL_MAX, env.DB_STATEMENT_TIMEOUT_MS);
   const server = createApp(database.check).listen(env.PORT, env.HOST, () => {
     log("info", "server.started", { host: env.HOST, port: env.PORT });
   });

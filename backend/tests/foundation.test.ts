@@ -12,6 +12,18 @@ describe("environment configuration", () => {
       .toMatchObject({ HOST: "127.0.0.1", PORT: 3000, NODE_ENV: "development" });
   });
 
+  it("enforces verified production TLS and validates the database budget", () => {
+    const url = "postgresql://test:local@db.example.test/epadash";
+    expect(() => readEnvironment({ NODE_ENV: "production", DATABASE_URL: url })).toThrow(/DATABASE_URL/);
+    expect(() => readEnvironment({ NODE_ENV: "production", DATABASE_URL: url + "?sslmode=verify-full&ssl=0" }))
+      .toThrow(/DATABASE_URL/);
+    expect(readEnvironment({
+      NODE_ENV: "production", DATABASE_URL: url + "?sslmode=verify-full", DB_POOL_MAX: "4", DB_STATEMENT_TIMEOUT_MS: "5000",
+    })).toMatchObject({ DB_POOL_MAX: 4, DB_STATEMENT_TIMEOUT_MS: 5000 });
+    expect(() => readEnvironment({ DATABASE_URL: url, DB_POOL_MAX: "0", DB_STATEMENT_TIMEOUT_MS: "-1" }))
+      .toThrow(/DB_POOL_MAX, DB_STATEMENT_TIMEOUT_MS/);
+  });
+
   it("names invalid keys without disclosing their values", () => {
     expect(() => readEnvironment({ DATABASE_URL: "private-value", PORT: "-1" }))
       .toThrow(/^Missing or invalid configuration: PORT, DATABASE_URL$/);
