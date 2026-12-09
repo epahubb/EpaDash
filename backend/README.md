@@ -70,7 +70,7 @@ npm.cmd run db:status
 npm.cmd run db:generate
 ```
 
-`db:migrate` applies the version-controlled migration. A second run against the same database should report that there are no pending migrations. Use reviewed migrations with a direct PostgreSQL connection for deployments. For deployed environments, set `MIGRATION_DATABASE_URL` to the migration role's direct PostgreSQL connection. Prisma CLI uses this value when set, with `DATABASE_URL` as the local fallback. The API reads `DATABASE_URL` for its own runtime role. Supply each credential only to the process that needs it.
+`db:migrate` applies the version-controlled migration. A second run against the same database should report that there are no pending migrations. Use reviewed migrations with a direct PostgreSQL connection for deployments. In staging and production, run with `NODE_ENV=production` and supply `MIGRATION_DATABASE_URL` for the migration role's direct PostgreSQL connection. Use Prisma CLI options `sslmode=require&sslaccept=strict` and specify the trusted certificate with sslcert where required. Local Prisma commands can fall back to `DATABASE_URL`. The production CLI requires its dedicated URL for database commands. Client generation works in production build environments without a database URL. The API reads `DATABASE_URL` for its own runtime role. Supply each credential only to the process that needs it.
 
 ### Integrity and scope
 
@@ -107,4 +107,4 @@ try {
 
 The checks verify role grants, append-only rider verification, one current assignment per rider and delivery, retained reassignment history, and multiple bookings for a customer or business. They reject owner mismatches, quote replacement, invalid foreign keys, duplicate references and quote claims, invalid address purpose and coordinates, and invalid currency, amount and quote expiry. The suite rejects renumbering an existing delivery and changing valid issued quote terms.
 
-Fresh PostgreSQL 16 migration, SQL integrity checks, and Prisma schema comparison passed. A second deployment reported no pending migrations. The upgrade check started from the original migration with an existing booking, preserved its reference and price, and passed the integrity suite. Both paths used MIGRATION_DATABASE_URL.
+Fresh PostgreSQL 16 migration, SQL integrity checks, and Prisma schema comparison passed. A second deployment reported no pending migrations. The upgrade check started from the original migration with an existing booking, preserved its reference and price, and passed the integrity suite. Both paths used MIGRATION_DATABASE_URL. Production database commands rejected missing credentials and insecure TLS settings. A disposable TLS run rejected an untrusted certificate and completed both migrations with the trusted certificate.
