@@ -25,7 +25,7 @@
         ],
         "operationId": "registerCustomer",
         "summary": "Register an individual customer",
-        "description": "Public signup assigns the customer role and requests email verification. The pending account cannot authenticate.",
+        "description": "Public signup assigns the customer role and requests email verification. The mailbox owner chooses the password during verification. The pending account cannot authenticate.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -36,8 +36,7 @@
               },
               "example": {
                 "name": "Example Customer",
-                "email": "account@example.test",
-                "password": "example-passphrase-2026"
+                "email": "account@example.test"
               }
             }
           }
@@ -635,17 +634,18 @@
         ],
         "operationId": "verifyEmail",
         "summary": "Verify an email address or accept an invitation",
-        "description": "A recipient of a staff invitation supplies a new password. A self-registered customer submits only the token.",
+        "description": "For new accounts, supply the token and choose a new password to prove ownership and activate the account. Existing accounts without pending credential setup may verify using only their token.",
         "security": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Verification"
+                "$ref": "#/components/schemas/EmailVerificationRequest"
               },
               "example": {
-                "verificationToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                "verificationToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "password": "example-passphrase-2026"
               }
             }
           }
@@ -701,8 +701,7 @@
         "additionalProperties": false,
         "required": [
           "name",
-          "email",
-          "password"
+          "email"
         ],
         "properties": {
           "name": {
@@ -719,7 +718,8 @@
             "type": "string",
             "minLength": 12,
             "maxLength": 128,
-            "writeOnly": true
+            "writeOnly": true,
+            "description": "Optional legacy field. Its value is ignored. Choose the account password when verifying ownership of the email address."
           }
         }
       },
@@ -805,7 +805,6 @@
           "refreshToken": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 128,
             "writeOnly": true
           }
         }
@@ -834,7 +833,7 @@
         "properties": {
           "resetToken": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "minLength": 1,
             "writeOnly": true
           },
           "password": {
@@ -845,7 +844,7 @@
           }
         }
       },
-      "Verification": {
+      "EmailVerificationRequest": {
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -862,7 +861,7 @@
             "minLength": 12,
             "maxLength": 128,
             "writeOnly": true,
-            "description": "Required for rider, business and administrator invites. Omit for a self-registered customer."
+            "description": "Required for new customer registrations and staff invitations. Omit only for an email verification link that does not request credential setup."
           }
         }
       },
@@ -937,7 +936,7 @@
           }
         }
       },
-      "Error": {
+      "AuthenticationError": {
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -989,12 +988,23 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
-            "example": {
-              "code": "INVALID_REQUEST",
-              "message": "Check the request fields.",
-              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            "examples": {
+              "primary": {
+                "value": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "malformedJson": {
+                "value": {
+                  "code": "INVALID_JSON",
+                  "message": "Send valid JSON.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
             }
           }
         }
@@ -1009,7 +1019,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "UNAUTHENTICATED",
@@ -1029,7 +1039,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "INVALID_CREDENTIALS",
@@ -1049,7 +1059,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "INVALID_REFRESH_TOKEN",
@@ -1069,7 +1079,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "FORBIDDEN",
@@ -1089,7 +1099,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "REGISTRATION_CONFLICT",
@@ -1109,12 +1119,30 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
-            "example": {
-              "code": "INVALID_RESET_REQUEST",
-              "message": "The reset request could not be accepted.",
-              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            "examples": {
+              "primary": {
+                "value": {
+                  "code": "INVALID_RESET_REQUEST",
+                  "message": "The reset request could not be accepted.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "malformedJson": {
+                "value": {
+                  "code": "INVALID_JSON",
+                  "message": "Send valid JSON.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "invalidFields": {
+                "value": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
             }
           }
         }
@@ -1129,12 +1157,30 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
-            "example": {
-              "code": "INVALID_VERIFICATION_REQUEST",
-              "message": "The verification request could not be accepted.",
-              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            "examples": {
+              "primary": {
+                "value": {
+                  "code": "INVALID_VERIFICATION_REQUEST",
+                  "message": "The verification request could not be accepted.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "malformedJson": {
+                "value": {
+                  "code": "INVALID_JSON",
+                  "message": "Send valid JSON.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "invalidFields": {
+                "value": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
             }
           }
         }
@@ -1149,7 +1195,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "BODY_TOO_LARGE",
@@ -1169,7 +1215,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "UNSUPPORTED_MEDIA_TYPE",
@@ -1196,7 +1242,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "RATE_LIMITED",
@@ -1216,7 +1262,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/AuthenticationError"
             },
             "example": {
               "code": "INTERNAL_ERROR",

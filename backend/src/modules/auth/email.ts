@@ -56,7 +56,7 @@ export function createEmailSender(values: NodeJS.ProcessEnv, production: boolean
     const url = new URL(verify ? "/verify-email" : "/reset-password", config.AUTH_FRONTEND_URL);
     const instruction = setPassword ? "verify your email and set your password" : verify ? "verify your email" : "reset your password";
     // The browser fragment keeps the token out of HTTP requests to the frontend host.
-    url.hash = new URLSearchParams(setPassword ? { token, mode: "invite" } : { token }).toString();
+    url.hash = new URLSearchParams(setPassword ? { token, mode: "set-password" } : { token }).toString();
     await transport.sendMail({
       from: config.SMTP_FROM,
       to,

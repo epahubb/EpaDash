@@ -29,11 +29,11 @@ async function messageFor(to: string, purpose: AuthEmail["purpose"]) {
   });
 }
 
-async function verify(email: string, invited = false) {
+async function verify(email: string) {
   const message = await messageFor(email, "EMAIL_VERIFICATION");
-  expect(Boolean(message.setPassword)).toBe(invited);
+  expect(message.setPassword).toBe(true);
   await request(app).post(base + "/verify-email").send({
-    verificationToken: message.token, ...(invited ? { password } : {}),
+    verificationToken: message.token, password,
   }).expect(204);
   return message;
 }
@@ -84,12 +84,30 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     const { token } = await messageFor(input.email, "EMAIL_VERIFICATION");
     const stored = await database.client.authChallenge.findUniqueOrThrow({ where: { tokenHash: digestToken(token) } });
     expect(stored.tokenHash).not.toBe(token);
-    await request(app).post(base + "/verify-email").send({ verificationToken: token, password }).expect(400);
+    await request(app).post(base + "/verify-email").send({ verificationToken: token }).expect(400);
     await verify(input.email);
     await request(app).post(base + "/verify-email").send({ verificationToken: token }).expect(400);
     const session = await login(input.email);
     const profile = await request(app).get(base + "/me").set("Authorization", bearer(session.accessToken)).expect(200);
     expect(profile.body.data).toEqual(response.body.data);
+  });
+
+  it("lets the mailbox owner claim an unsolicited registration without activating the original caller's password", async () => {
+    const email = nextEmail();
+    const suppliedPassword = "original-caller-passphrase-2026";
+    await request(app).post(base + "/register").send({ email, name: "Pending customer", password: suppliedPassword }).expect(201);
+    const initial = await messageFor(email, "EMAIL_VERIFICATION");
+    await request(app).post(base + "/verify-email").send({ verificationToken: initial.token }).expect(400);
+    await request(app).post(base + "/resend-verification").send({ email }).expect(202);
+    const requested = await vi.waitFor(() => {
+      const message = sent.find((item) => item.to === email && item.token !== initial.token);
+      if (!message) throw new Error("Expected another verification message.");
+      return message;
+    });
+    await request(app).post(base + "/verify-email").send({ verificationToken: requested.token, password }).expect(204);
+    await request(app).post(base + "/verify-email").send({ verificationToken: initial.token, password: suppliedPassword }).expect(400);
+    await request(app).post(base + "/login").send({ email, password: suppliedPassword }).expect(401);
+    await login(email);
   });
 
   it("rejects forged roles, incomplete signup and duplicate normalised emails", async () => {
@@ -111,7 +129,7 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
 
     const adminEmail = nextEmail();
     const admin = await service.register({ role: "admin", name: "Admin fixture", email: adminEmail });
-    await verify(adminEmail, true);
+    await verify(adminEmail);
     const staffToken = (await login(adminEmail)).accessToken;
     const adminRole = await database.client.role.findUniqueOrThrow({ where: { code: "admin" } });
     const limitedRole = await database.client.role.create({ data: { code: `limited-${randomUUID()}` } });
@@ -129,8 +147,8 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
       .send({ email: businessEmail, name: "Representative", companyName: "EpaDash Clinic" }).expect(201);
     const riderProof = await messageFor(riderEmail, "EMAIL_VERIFICATION");
     await request(app).post(base + "/verify-email").send({ verificationToken: riderProof.token }).expect(400);
-    await verify(riderEmail, true);
-    await verify(businessEmail, true);
+    await verify(riderEmail);
+    await verify(businessEmail);
     await login(riderEmail);
     await login(businessEmail);
     expect(await database.client.rider.count({ where: { accountId: rider.body.data.accountId } })).toBe(1);
@@ -139,7 +157,7 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     })).toMatchObject({ name: "EpaDash Clinic", statusCode: "pending_verification" });
   });
 
-  it("rotates tokens once and lets a racing logout revoke the resulting session", async () => {
+  it("rotates a refresh token once and allows a previously rotated token to log the session out", async () => {
     const user = await activeCustomer();
     const original = await login(user.email);
     const results = await Promise.all([1, 2].map(() => request(app).post(base + "/refresh")
@@ -156,6 +174,31 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     await request(app).get(base + "/me").set("Authorization", bearer(rotated.accessToken)).expect(401);
     await request(app).post(base + "/refresh").send({ refreshToken: rotated.refreshToken }).expect(401);
     await request(app).post(base + "/logout").send({ refreshToken: original.refreshToken }).expect(204);
+  });
+
+  it("revokes the session whether logout or refresh wins their race", async () => {
+    const user = await activeCustomer();
+    const original = await login(user.email);
+    const [refresh, logout] = await Promise.all([
+      request(app).post(base + "/refresh").send({ refreshToken: original.refreshToken }),
+      request(app).post(base + "/logout").send({ refreshToken: original.refreshToken }),
+    ]);
+    expect(logout.status).toBe(204);
+    expect([200, 401]).toContain(refresh.status);
+    const possibleTokens = refresh.status === 200 ? [original, refresh.body.data] : [original];
+    for (const tokens of possibleTokens) {
+      await request(app).get(base + "/me").set("Authorization", bearer(tokens.accessToken)).expect(401);
+      await request(app).post(base + "/refresh").send({ refreshToken: tokens.refreshToken }).expect(401);
+    }
+  });
+
+  it("uses the published error semantics for unusable opaque tokens", async () => {
+    const unusable = "legacy-opaque-token".repeat(10);
+    const refresh = await request(app).post(base + "/refresh").send({ refreshToken: unusable }).expect(401);
+    expect(refresh.body.code).toBe("INVALID_REFRESH_TOKEN");
+    const reset = await request(app).post(base + "/reset-password").send({ resetToken: unusable, password }).expect(400);
+    expect(reset.body.code).toBe("INVALID_RESET_REQUEST");
+    await request(app).post(base + "/logout").send({ refreshToken: unusable }).expect(204);
   });
 
   it.each(["inactive", "suspended"])("rejects login and existing tokens after an account becomes %s", async (statusCode) => {
@@ -217,7 +260,7 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
       if (!message) throw new Error("Replacement verification message missing.");
       return message;
     });
-    await request(app).post(base + "/verify-email").send({ verificationToken: second.token }).expect(204);
+    await request(app).post(base + "/verify-email").send({ verificationToken: second.token, password }).expect(204);
     await login(user.email);
   });
 

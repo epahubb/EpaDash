@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
 import { HttpError } from "../../middleware/errors.js";
 import type { Logger } from "../../middleware/logging.js";
-import { createToken, digestToken, hashPassword, verifyPassword } from "./credentials.js";
+import { createToken, digestToken, hashPassword, tokenPattern, verifyPassword } from "./credentials.js";
 import type { AuthEmail, SendAuthEmail } from "./email.js";
 
 const accessLifetime = 15 * 60;
@@ -13,8 +13,7 @@ type Registration = {
   name: string;
   email: string;
 } & (
-  | { role: "customer"; password: string }
-  | { role: "rider" | "admin" }
+  | { role: "customer" | "rider" | "admin" }
   | { role: "business"; companyName: string; contactEmail?: string }
 );
 
@@ -91,14 +90,14 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
   }
 
   async function register(input: Registration) {
-    const passwordHash = await hashPassword(input.role === "customer" ? input.password : createToken());
+    const passwordHash = await hashPassword(createToken());
     try {
       const { account, challenge } = await db.$transaction(async (tx) => {
         const role = await tx.role.findUniqueOrThrow({ where: { code: input.role } });
         const account = await tx.account.create({
           data: {
             emailNormalized: input.email, displayName: input.name, passwordHash, statusCode: "pending_verification",
-            credentialSetupRequired: input.role !== "customer",
+            credentialSetupRequired: true,
           },
         });
         await tx.accountRole.create({ data: { accountId: account.id, roleId: role.id } });
@@ -148,6 +147,7 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
   }
 
   async function refresh(token: string) {
+    if (!tokenPattern.test(token)) throw invalidRefresh();
     const refreshHash = digestToken(token);
     const savedToken = await db.authRefreshToken.findUnique({ where: { tokenHash: refreshHash }, include: { session: true } });
     if (!savedToken) throw invalidRefresh();
@@ -173,6 +173,7 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
   }
 
   async function logout(token: string) {
+    if (!tokenPattern.test(token)) return;
     const tokenHash = digestToken(token);
     const savedToken = await db.authRefreshToken.findUnique({ where: { tokenHash }, include: { session: true } });
     if (!savedToken) return;
@@ -219,6 +220,7 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
   }
 
   async function resolveChallenge(token: string, purpose: ChallengePurpose, password?: string) {
+    if (!tokenPattern.test(token)) throw invalidChallenge(purpose);
     const tokenHash = digestToken(token);
     const match = await db.authChallenge.findUnique({ where: { tokenHash } });
     if (!match || match.purpose !== purpose || match.consumedAt || match.expiresAt <= new Date()) {

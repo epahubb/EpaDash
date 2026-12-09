@@ -9,13 +9,13 @@ const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const name = z.string().trim().min(1).max(255);
 const password = z.string().min(12).max(128);
 const proofToken = z.string().regex(tokenPattern);
-const registration = z.strictObject({ name, email, password });
+const registration = z.strictObject({ name, email, password: password.optional() });
 export const invitation = z.strictObject({ name, email });
 const businessRegistration = invitation.extend({ companyName: name, contactEmail: email.optional() });
 const loginRequest = z.strictObject({ email, password: z.string().min(1).max(128) });
-const refreshRequest = z.strictObject({ refreshToken: z.string().min(1).max(128) });
+const refreshRequest = z.strictObject({ refreshToken: z.string().min(1) });
 const requestEmail = z.strictObject({ email });
-const resetRequest = z.strictObject({ resetToken: proofToken, password });
+const resetRequest = z.strictObject({ resetToken: z.string().min(1), password });
 const verificationRequest = z.strictObject({ verificationToken: proofToken, password: password.optional() });
 
 type AuthPrincipal = Awaited<ReturnType<AuthService["authenticate"]>>;
@@ -71,7 +71,8 @@ export function createAuthRoutes(service: AuthService) {
   });
 
   router.post("/register", publicRegistrationLimit, async (req, res) => {
-    const data = await service.register({ ...registration.parse(req.body), role: "customer" });
+    const { name, email } = registration.parse(req.body);
+    const data = await service.register({ name, email, role: "customer" });
     res.status(201).json({ data });
   });
   router.post("/register/rider", provisioningLimit, authenticate, requireProvisioningAccess, async (req, res) => {
