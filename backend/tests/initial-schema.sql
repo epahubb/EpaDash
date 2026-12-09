@@ -186,7 +186,8 @@ BEGIN
     NULL;
   END;
   BEGIN
-    UPDATE delivery_request SET reference = 'CUSTOMER-1-' || token WHERE id = first_delivery;
+    INSERT INTO delivery_request (reference, quote_id, placed_by_account_id, business_id, current_status_code)
+    VALUES ('CUSTOMER-1-' || token, unused_quote, business_account, business_id_value, 'awaiting_assignment');
     RAISE EXCEPTION 'duplicate delivery reference accepted';
   EXCEPTION WHEN unique_violation THEN
     NULL;
@@ -237,19 +238,36 @@ BEGIN
     NULL;
   END;
   BEGIN
-    UPDATE delivery_quote SET amount_minor = -1 WHERE id = quote_id_value;
+    UPDATE delivery_request SET reference = 'RENAMED-' || token WHERE id = first_delivery;
+    RAISE EXCEPTION 'delivery reference was mutable';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+    ASSERT rejected_constraint = 'delivery_request_reference_immutable';
+  END;
+  BEGIN
+    UPDATE delivery_quote SET amount_minor = 2800, input_snapshot = '{"parcel":"changed"}' WHERE id = quote_id_value;
+    RAISE EXCEPTION 'issued price and inputs were mutable';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+    ASSERT rejected_constraint = 'delivery_quote_terms_immutable';
+  END;
+  BEGIN
+    INSERT INTO delivery_quote (rate_version_id, requested_by_account_id, business_id, input_snapshot, amount_minor, currency, expires_at)
+    VALUES (rate_id, business_account, business_id_value, '{}', -1, 'GHS', now() + interval '15 minutes');
     RAISE EXCEPTION 'negative quote amount accepted';
   EXCEPTION WHEN check_violation THEN
     NULL;
   END;
   BEGIN
-    UPDATE delivery_quote SET currency = 'ghs' WHERE id = quote_id_value;
+    INSERT INTO delivery_quote (rate_version_id, requested_by_account_id, business_id, input_snapshot, amount_minor, currency, expires_at)
+    VALUES (rate_id, business_account, business_id_value, '{}', 2500, 'ghs', now() + interval '15 minutes');
     RAISE EXCEPTION 'invalid currency accepted';
   EXCEPTION WHEN check_violation THEN
     NULL;
   END;
   BEGIN
-    UPDATE delivery_quote SET expires_at = created_at WHERE id = quote_id_value;
+    INSERT INTO delivery_quote (rate_version_id, requested_by_account_id, business_id, input_snapshot, amount_minor, currency, expires_at)
+    VALUES (rate_id, business_account, business_id_value, '{}', 2500, 'GHS', now());
     RAISE EXCEPTION 'invalid quote expiry accepted';
   EXCEPTION WHEN check_violation THEN
     NULL;

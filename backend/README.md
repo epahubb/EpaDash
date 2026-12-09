@@ -59,7 +59,7 @@ On Node.js 24 with a local PostgreSQL 16 container, a clean npm install, Prisma 
 
 ## Initial PostgreSQL migration
 
-The initial migration uses the [reviewed ERD in PR #45](https://github.com/epahubb/EpaDash/pull/45) as its baseline. It creates 15 tables covering accounts, customer and rider profiles, business clients, administrators, roles and permissions, rider verification, delivery requests, rider assignments, and pickup and drop-off snapshots. It also creates pricing rule versions and quotes because a delivery request requires an accepted quote in the ERD.
+The initial migration follows architecture v1.4 §§5 and 7 and Annex A. It uses the [reviewed ERD in PR #45](https://github.com/epahubb/EpaDash/pull/45) as its baseline. It creates 15 tables covering accounts, customer and rider profiles, business clients, administrators, roles and permissions, rider verification, delivery requests, rider assignments, and pickup and drop-off snapshots. It also creates pricing rule versions and quotes because a delivery request requires an accepted quote in the ERD.
 
 Run from `backend/` after configuring `.env` and starting PostgreSQL.
 
@@ -70,11 +70,13 @@ npm.cmd run db:status
 npm.cmd run db:generate
 ```
 
-`db:migrate` applies the version-controlled migration. A second run against the same database should report that there are no pending migrations. Use reviewed migrations with a direct PostgreSQL connection for deployments. Run the server with its own runtime credentials and configure migration credentials separately.
+`db:migrate` applies the version-controlled migration. A second run against the same database should report that there are no pending migrations. Use reviewed migrations with a direct PostgreSQL connection for deployments. For deployed environments, set `MIGRATION_DATABASE_URL` to the migration role's direct PostgreSQL connection. Prisma CLI uses this value when set, with `DATABASE_URL` as the local fallback. The API reads `DATABASE_URL` for its own runtime role. Supply each credential only to the process that needs it.
 
 ### Integrity and scope
 
 The SQL migration includes foreign keys, a unique public delivery reference, one delivery per quote, exactly one customer or business owner, a match between the delivery and quote owner and placing account, and address purpose and coordinate checks. The accepted quote, owner and placing account are immutable after booking. Ordinary deletes cannot release a delivery's quote claim. Rider verification decisions are append-only. Assignment history records the rider, delivery and assigning administrator, allows one active row per delivery and rider, and retains closed assignments. Identity, ownership, verification history, dispatch and quote expiry have indexes documented by the ERD. Additional indexes support lookups and foreign-key checks.
+
+The follow-up integrity migration preserves each issued quote's pricing rule, input snapshot, amount, currency and validity window. A changed route, parcel or quoted price requires a new quote. It also preserves the delivery reference used by clients. The foundational table definitions and the original migration remain available for upgrades from the original schema.
 
 The initial schema establishes persistent records. The later booking operation will use a transaction to verify quote expiry and actor authority and write the delivery, both snapshots, parcel, and initial history together. The dispatch service will check rider eligibility and staff permissions and commit reassignment with its shipment event. Parcel, shipment status history, payment collection, and notifications belong to follow-on migrations and services. A live health response proves connectivity. It does not certify the presence of the application tables.
 
@@ -86,8 +88,10 @@ Use a new local database name for each replay. The SQL check rolls its sample da
 $testDb = 'epadash_test_' + ([guid]::NewGuid().ToString('N')).Substring(0, 8)
 docker compose exec -T db createdb -U epadash $testDb
 $previousUrl = $env:DATABASE_URL
+$previousMigrationUrl = $env:MIGRATION_DATABASE_URL
 try {
     $env:DATABASE_URL = "postgresql://epadash:epadash_local_only@127.0.0.1:5433/$($testDb)?schema=public"
+    $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
     npm.cmd run db:migrate
     if ($LASTEXITCODE -ne 0) { throw 'Migration failed' }
     Get-Content -Raw tests/initial-schema.sql | docker compose exec -T db psql -X -U epadash -d $testDb -v ON_ERROR_STOP=1
@@ -97,9 +101,10 @@ try {
     npm.cmd run db:status
 } finally {
     $env:DATABASE_URL = $previousUrl
+    $env:MIGRATION_DATABASE_URL = $previousMigrationUrl
 }
 ```
 
-The checks verify role grants, append-only rider verification, one current assignment per rider and delivery, retained reassignment history, and multiple bookings for a customer or business. They reject owner mismatches, quote replacement, invalid foreign keys, duplicate references and quote claims, invalid address purpose and coordinates, and invalid currency, amount and quote expiry.
+The checks verify role grants, append-only rider verification, one current assignment per rider and delivery, retained reassignment history, and multiple bookings for a customer or business. They reject owner mismatches, quote replacement, invalid foreign keys, duplicate references and quote claims, invalid address purpose and coordinates, and invalid currency, amount and quote expiry. The suite rejects renumbering an existing delivery and changing valid issued quote terms.
 
-The initial migration and SQL checks passed on two independent fresh PostgreSQL 16 databases. The Prisma model-to-database diff found no drift on either database. A second deployment on each reported no pending migrations.
+Fresh PostgreSQL 16 migration, SQL integrity checks, and Prisma schema comparison passed. A second deployment reported no pending migrations. The upgrade check started from the original migration with an existing booking, preserved its reference and price, and passed the integrity suite. Both paths used MIGRATION_DATABASE_URL.
