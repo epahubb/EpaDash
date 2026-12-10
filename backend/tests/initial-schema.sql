@@ -15,6 +15,8 @@ DECLARE
   reviewer_id_value uuid;
   role_id_value uuid;
   rate_id uuid;
+  replacement_rate_id uuid;
+  replacement_quote_id uuid;
   quote_id_value uuid;
   unused_quote uuid;
   first_delivery uuid;
@@ -273,7 +275,41 @@ BEGIN
     NULL;
   END;
 
-  RAISE NOTICE 'Verified identities, assignments and history, booking ownership and quote claims, address and pricing constraints';
+  BEGIN
+    UPDATE pricing_rule_version SET configuration = '{"baseFareMinor":3100}' WHERE id = rate_id;
+    RAISE EXCEPTION 'referenced pricing rule configuration was mutable';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+    ASSERT rejected_constraint = 'pricing_rule_version_terms_immutable';
+  END;
+  BEGIN
+    UPDATE pricing_rule_version SET currency = 'USD' WHERE id = rate_id;
+    RAISE EXCEPTION 'referenced pricing rule currency was mutable';
+  EXCEPTION WHEN check_violation THEN
+    GET STACKED DIAGNOSTICS rejected_constraint = CONSTRAINT_NAME;
+    ASSERT rejected_constraint = 'pricing_rule_version_terms_immutable';
+  END;
+
+  INSERT INTO pricing_rule_version (rule_code, version, currency, effective_from, configuration)
+  VALUES ('fixture-' || token, 2, 'GHS', now(), '{"baseFareMinor":3100}') RETURNING id INTO replacement_rate_id;
+  UPDATE pricing_rule_version SET retired_at = now() + interval '1 minute' WHERE id = rate_id;
+  INSERT INTO delivery_quote (rate_version_id, requested_by_account_id, business_id, input_snapshot, amount_minor, currency, expires_at)
+  VALUES (replacement_rate_id, business_account, business_id_value, '{}', 3100, 'GHS', now() + interval '15 minutes')
+  RETURNING id INTO replacement_quote_id;
+  ASSERT EXISTS (
+    SELECT 1 FROM delivery_request d
+    JOIN delivery_quote q ON q.id = d.quote_id
+    JOIN pricing_rule_version r ON r.id = q.rate_version_id
+    WHERE d.id = other_delivery AND r.id = rate_id AND r.version = 1
+      AND r.currency = 'GHS' AND r.configuration = '{}'::jsonb AND r.retired_at IS NOT NULL
+      AND q.amount_minor = 2500
+  ), 'existing quote must retain its retired rate version and original pricing basis';
+  ASSERT EXISTS (
+    SELECT 1 FROM delivery_quote
+    WHERE id = replacement_quote_id AND rate_version_id = replacement_rate_id AND amount_minor = 3100
+  ), 'a new quote can use the replacement rate version';
+
+  RAISE NOTICE 'Verified identity, assignment, booking, address and pricing-history constraints';
 END;
 $test$;
 
