@@ -12,7 +12,10 @@
     "test": "vitest run",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
-    "db:generate": "node --env-file-if-exists=.env node_modules/prisma/build/index.js generate"
+    "db:generate": "node --env-file-if-exists=.env node_modules/prisma/build/index.js generate",
+    "db:validate": "node --env-file-if-exists=.env node_modules/prisma/build/index.js validate",
+    "db:migrate": "node --env-file-if-exists=.env node_modules/prisma/build/index.js migrate deploy",
+    "db:status": "node --env-file-if-exists=.env node_modules/prisma/build/index.js migrate status"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
