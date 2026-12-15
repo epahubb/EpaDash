@@ -1,5 +1,7 @@
 # EpaDash backend
 
+See [account management and RBAC](docs/api/account-management.md) for TSK-2026-0164 setup, staff grants, verification workflows and acceptance evidence.
+
 Node.js 24, TypeScript, Express, Prisma, PostgreSQL, Zod and Vitest implement the backend foundation described in [approved architecture v1.4](https://github.com/epahubb/EpaDash/pull/52).
 
 ## Local setup
@@ -124,7 +126,7 @@ Architecture v1.4 §3.1 uses short-lived signed access tokens. The API verifies 
 | Flow | Expected behavior |
 | --- | --- |
 | Customer registration | `POST /register` requires name, email and password and stores a salted password hash on the pending account. Mailbox verification requires the owner to enter a password again. They may keep their original password or choose another, and the verified password replaces the pending hash. Someone who receives an unsolicited signup email can request a new link through `POST /resend-verification`. |
-| Rider and business onboarding | `POST /register/rider` and `POST /register/business` require an active administrator with a separate `accounts:provision` grant and an invitation reason. The transaction records the actor, target, decision, reason and timestamp. The recipient sets their password while verifying their mailbox. A business invitation stores company and contact details separately and returns an empty `roles` array. The verified invitee can authenticate. TSK-2026-0169 handles evidence review and the approval transaction that creates the business, designates the account and grants the `business` role. |
+| Rider and business onboarding | `POST /register/rider` and `POST /register/business` require an active administrator with a separate `accounts:provision` grant and an invitation reason. The transaction records the actor, target, decision, reason and timestamp. The recipient sets their password while verifying their mailbox. A business invitation stores company and contact details separately and returns an empty `roles` array. The verified invitee can authenticate. [Business verification](docs/api/account-management.md) adds the approval transaction that creates the business, designates the account and grants the `business` role. TSK-2026-0169 extends the evidence and company lifecycle. |
 | Administrator provisioning | A trusted operator runs the local provisioning command below. The administrator completes the same email invitation flow. |
 | Login and session | `POST /login` returns a signed JWT access token and an opaque refresh token under `data`. Access normally expires in 15 minutes. Refresh expires 14 days after login. Refresh rotates both tokens. `POST /logout` revokes that session. `GET /me` requires a current access token and checks account status and current roles. |
 | Verification and recovery | The resend and forgot-password endpoints respond with the same empty 202 for any valid email input. Verification challenges expire after 24 hours and reset challenges after 30 minutes. Successful redemption consumes the outstanding challenges for that purpose. Password reset revokes existing sessions. |
@@ -197,7 +199,7 @@ Test references below refer to named cases in [tests/auth.test.ts](tests/auth.te
 | --- | --- | --- | --- | --- |
 | AUTH-01 | Customer registration in `routes.ts` and `service.ts` | Customer registration, duplicate email, and unsolicited registration cases | Verified | Frontend verification screen needs the password step. |
 | AUTH-02 | Authorised rider enrollment in `routes.ts` and `service.ts` | Rider and business invitation case checks authorisation, profile creation and login | Verified | Rider verification workflow follows in TSK-2026-0164. |
-| AUTH-03 | Authorised business invitation in `service.ts` | The invitation preserves company details and supports verified login without a designated business or business role | Verified | Evidence review and designation at approval follow in TSK-2026-0169 in accordance with architecture v1.4 §3.1. |
+| AUTH-03 | Authorised business invitation in `service.ts` | The invitation preserves company details and supports verified login while approval is pending | Verified | Designation at approval is implemented by TSK-2026-0164. Evidence intake follows in TSK-2026-0169. |
 | AUTH-04 | Login for all four roles in `service.ts` | Customer registration, invitation, invalid credentials and status cases | Verified | — |
 | AUTH-05 | Logout and session invalidation in `service.ts` | Rotation, revoked-session replay and concurrent logout/refresh cases | Verified | — |
 | AUTH-06 | Salted scrypt hashing and verification in `credentials.ts` | Stored hash check, successful login, wrong password and legacy password rejection | Verified | — |

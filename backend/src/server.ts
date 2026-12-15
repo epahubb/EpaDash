@@ -5,6 +5,7 @@ import { log } from "./middleware/logging.js";
 import { createEmailSender } from "./modules/auth/email.js";
 import { createAuthService } from "./modules/auth/service.js";
 import { readAccessTokenKey } from "./modules/auth/access-tokens.js";
+import { createAccountService } from "./modules/accounts/service.js";
 
 function start() {
   const env = readEnvironment(process.env);
@@ -12,7 +13,8 @@ function start() {
   const sendEmail = createEmailSender(process.env, env.NODE_ENV === "production");
   const database = createDatabase(env.DATABASE_URL, env.DB_POOL_MAX, env.DB_STATEMENT_TIMEOUT_MS);
   const auth = createAuthService(database.client, sendEmail, log, accessTokenKey);
-  const server = createApp(database.check, log, auth).listen(env.PORT, env.HOST, () => {
+  const accounts = createAccountService(database.client);
+  const server = createApp(database.check, log, auth, accounts).listen(env.PORT, env.HOST, () => {
     log("info", "server.started", { host: env.HOST, port: env.PORT });
   });
 
