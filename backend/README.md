@@ -124,7 +124,7 @@ Architecture v1.4 §3.1 uses short-lived signed access tokens. The API verifies 
 | Flow | Expected behavior |
 | --- | --- |
 | Customer registration | `POST /register` requires name, email and password and stores a salted password hash on the pending account. Mailbox verification requires the owner to enter a password again. They may keep their original password or choose another, and the verified password replaces the pending hash. Someone who receives an unsolicited signup email can request a new link through `POST /resend-verification`. |
-| Rider and business onboarding | `POST /register/rider` and `POST /register/business` require an active administrator with a separate `accounts:provision` grant and an invitation reason. The transaction records the actor, target, decision, reason and timestamp. The recipient sets their password while verifying their mailbox. A business invitation creates a pending profile linked to the intended representative. Evidence review and activation are part of TSK-2026-0169. |
+| Rider and business onboarding | `POST /register/rider` and `POST /register/business` require an active administrator with a separate `accounts:provision` grant and an invitation reason. The transaction records the actor, target, decision, reason and timestamp. The recipient sets their password while verifying their mailbox. A business invitation stores company and contact details separately and returns an empty `roles` array. The verified invitee can authenticate. TSK-2026-0169 handles evidence review and the approval transaction that creates the business, designates the account and grants the `business` role. |
 | Administrator provisioning | A trusted operator runs the local provisioning command below. The administrator completes the same email invitation flow. |
 | Login and session | `POST /login` returns a signed JWT access token and an opaque refresh token under `data`. Access normally expires in 15 minutes. Refresh expires 14 days after login. Refresh rotates both tokens. `POST /logout` revokes that session. `GET /me` requires a current access token and checks account status and current roles. |
 | Verification and recovery | The resend and forgot-password endpoints respond with the same empty 202 for any valid email input. Verification challenges expire after 24 hours and reset challenges after 30 minutes. Successful redemption consumes the outstanding challenges for that purpose. Password reset revokes existing sessions. |
@@ -132,6 +132,8 @@ Architecture v1.4 §3.1 uses short-lived signed access tokens. The API verifies 
 Apply migrations before starting the server. The authentication migrations create the session, challenge and provisioning audit records. The `account_provisioner` grant is assigned separately from the `admin` role. Passwords use salted scrypt hashes. Random tokens are stored as SHA-256 digests. Authentication endpoints reject inactive, suspended, and unverified accounts.
 
 The enrollment migration marks eligible unverified accounts as requiring password setup. Email verification requires a new password and revokes any older sessions for the account. Users with an older verification link can request a replacement through `POST /resend-verification`.
+
+The business invitation migration converts pending designations created by the previous local authentication version to invitation records and preserves established designations. PostgreSQL rejects the migration if an affected pending business is referenced by quotes or deliveries. Review those records before retrying.
 
 ### Email configuration and administrator bootstrap
 
@@ -159,7 +161,7 @@ Use a local SMTP sink and test accounts. The paths below are relative to `/api/v
 2. Open the enrollment link. Read and clear the URL fragment, collect the password for `mode=set-password`, and send `verificationToken` and `password` to `POST /verify-email`. Expect `204`. A second submission of the same token should return `400`.
 3. Log in with the verified account and use `data.accessToken` as the bearer credential for `GET /me`. Use `POST /refresh` with the current refresh token, then replace both tokens with the new pair. On logout, send the current refresh token to `POST /logout` and clear the client session. A subsequent `GET /me` with the revoked access token should return `401`.
 4. Verify that `POST /forgot-password` and `POST /resend-verification` return `202` with an empty body for valid email input. For password reset, send `resetToken` and the replacement `password` to `POST /reset-password`. Expect `204` and sign in again with the new password.
-5. For staff onboarding, use an administrator with `accounts:provision` and provide an invitation `reason`. Confirm that the recipient can accept the invitation and that an administrator without the grant receives `403`.
+5. For staff onboarding, use an administrator with `accounts:provision` and provide an invitation `reason`. Confirm that the recipient can accept the invitation and that a business invitee has no business role before approval. Confirm that an administrator who loses the grant receives `403` with the same session.
 
 ### Verification against disposable PostgreSQL
 
@@ -195,7 +197,7 @@ Test references below refer to named cases in [tests/auth.test.ts](tests/auth.te
 | --- | --- | --- | --- | --- |
 | AUTH-01 | Customer registration in `routes.ts` and `service.ts` | Customer registration, duplicate email, and unsolicited registration cases | Verified | Frontend verification screen needs the password step. |
 | AUTH-02 | Authorised rider enrollment in `routes.ts` and `service.ts` | Rider and business invitation case checks authorisation, profile creation and login | Verified | Rider verification workflow follows in TSK-2026-0164. |
-| AUTH-03 | Authorised business enrollment and designated account in `service.ts` | Rider and business invitation case checks company profile creation and status | Verified | Full company verification follows in TSK-2026-0169. |
+| AUTH-03 | Authorised business invitation in `service.ts` | The invitation preserves company details and supports verified login without a designated business or business role | Verified | Evidence review and designation at approval follow in TSK-2026-0169 in accordance with architecture v1.4 §3.1. |
 | AUTH-04 | Login for all four roles in `service.ts` | Customer registration, invitation, invalid credentials and status cases | Verified | — |
 | AUTH-05 | Logout and session invalidation in `service.ts` | Rotation, revoked-session replay and concurrent logout/refresh cases | Verified | — |
 | AUTH-06 | Salted scrypt hashing and verification in `credentials.ts` | Stored hash check, successful login, wrong password and legacy password rejection | Verified | — |
@@ -203,8 +205,8 @@ Test references below refer to named cases in [tests/auth.test.ts](tests/auth.te
 | AUTH-08 | Enumeration-resistant password recovery request in `routes.ts` and `service.ts` | Known and unknown addresses return the same response in the recovery case | Verified | — |
 | AUTH-09 | Single-use password reset with session revocation in `service.ts` | Concurrent reset, purpose mismatch, old password and old session checks | Verified | — |
 | AUTH-10 | Email verification and SMTP integration in `service.ts` and `email.ts` | Verification, resend and expiry cases plus local SMTP link check | Verified | Live provider delivery is pending relay credentials. |
-| AUTH-11 | Bearer authentication middleware in `routes.ts` | Protected profile, unauthorised provisioning and account-status tests | Verified | — |
+| AUTH-11 | Bearer authentication middleware in `routes.ts` | Public profile roles, same-session provisioning grant revocation and account-status tests | Verified | — |
 | AUTH-12 | Validation, error mapping and per-process IP and account limits in `routes.ts` | Invalid signup data, bad credentials, unusable opaque tokens, account recovery caps and logout after refresh throttling | Verified | Shared rate limits are needed for a multi-instance deployment. |
 | AUTH-13 | Account status enforcement in `service.ts` | Unverified, inactive and suspended account cases at login, refresh and protected requests | Verified | — |
 
-The integrated branch passed 17 authentication tests on both fresh PostgreSQL 16 and an upgrade from TSK-2026-0158. The upgrade preserved an existing active account and required credential setup before login. Both databases passed migration replay, Prisma schema comparison and the published SQL integrity suite. Nine foundation tests passed, and Redocly validated the two OpenAPI descriptions. A prior local SMTP sink run captured account setup and password reset links.
+The branch passed 18 authentication tests on fresh PostgreSQL 16, an upgrade from TSK-2026-0158 and an upgrade from the prior authentication build. All three databases passed migration replay, Prisma schema comparison and the published SQL integrity suite. The prior-build fixture preserved an established designation and its grant, converted an early designation into a pending invitation, and retained the audit records. Nine foundation tests passed, and Redocly validated the two OpenAPI descriptions. A prior local SMTP sink run captured account setup and password reset links.

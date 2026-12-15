@@ -177,7 +177,7 @@
         ],
         "operationId": "registerBusiness",
         "summary": "Invite a business client",
-        "description": "Requires an active administrator with accounts:provision. Creates the designated account and initial business record. Company verification remains separate from email verification. A dedicated onboarding grant and recorded invitation reason are required.",
+        "description": "Requires an active administrator with accounts:provision and a recorded invitation reason. Saves company details and invites the representative to verify their email. Business approval establishes the business, designates the account, and grants business access.",
         "security": [
           {
             "bearerAuth": []
@@ -201,7 +201,7 @@
         },
         "responses": {
           "201": {
-            "description": "Account created and verification requested.",
+            "description": "Invitee account and pending business invitation saved. Email verification requested.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -217,9 +217,7 @@
                     "accountId": "08d16203-b3a5-4a64-8136-80ecf0b6f374",
                     "name": "Example Representative",
                     "email": "representative@example.test",
-                    "roles": [
-                      "business"
-                    ]
+                    "roles": []
                   }
                 }
               }
@@ -438,7 +436,7 @@
         ],
         "operationId": "getAccount",
         "summary": "Read the current identity",
-        "description": "Returns the current account roles. Pass the access token as Authorization: Bearer <token>.",
+        "description": "Returns the identity and assigned platform roles for the authenticated account. Each protected operation checks its own permissions.",
         "security": [
           {
             "bearerAuth": []
@@ -472,6 +470,21 @@
           },
           "401": {
             "$ref": "#/components/responses/NoAuth"
+          },
+          "403": {
+            "description": "Operation forbidden when access policy denies the authenticated account.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationError"
+                }
+              }
+            }
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -916,8 +929,15 @@
               "roles": {
                 "type": "array",
                 "items": {
-                  "type": "string"
-                }
+                  "type": "string",
+                  "enum": [
+                    "customer",
+                    "rider",
+                    "business",
+                    "admin"
+                  ]
+                },
+                "description": "Assigned platform roles. An invitee awaiting business approval may have no assigned platform roles."
               }
             }
           }

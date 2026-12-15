@@ -10,6 +10,12 @@ const accessLifetime = 15 * 60;
 const refreshLifetimeMs = 14 * 24 * 60 * 60 * 1000;
 const challengeLifetimeMs = { EMAIL_VERIFICATION: 24 * 60 * 60 * 1000, PASSWORD_RESET: 30 * 60 * 1000 };
 const provisioningRole = "account_provisioner";
+const publicRoles = ["customer", "rider", "business", "admin"] as const;
+type PublicRole = typeof publicRoles[number];
+
+function isPublicRole(code: string): code is PublicRole {
+  return publicRoles.some((role) => role === code);
+}
 
 type ChallengePurpose = AuthEmail["purpose"];
 type Registration = {
@@ -30,7 +36,7 @@ const roleDetails = {
   administrator: true,
 } satisfies Prisma.AccountInclude;
 
-function accountData(account: AccountIdentity, roles: string[]) {
+function accountData(account: AccountIdentity, roles: PublicRole[]) {
   return { accountId: account.id, name: account.displayName, email: account.emailNormalized, roles };
 }
 
@@ -107,22 +113,23 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
             throw new HttpError(403, "FORBIDDEN", "Account provisioning permission is required.");
           }
         }
-        const role = await tx.role.findUniqueOrThrow({ where: { code: input.role } });
         const account = await tx.account.create({
           data: {
             emailNormalized: input.email, displayName: input.name, passwordHash, statusCode: "pending_verification",
             credentialSetupRequired: true,
           },
         });
-        await tx.accountRole.create({ data: { accountId: account.id, roleId: role.id } });
+        if (input.role !== "business") {
+          const role = await tx.role.findUniqueOrThrow({ where: { code: input.role } });
+          await tx.accountRole.create({ data: { accountId: account.id, roleId: role.id } });
+        }
         if (input.role === "customer") {
           await tx.customer.create({ data: { accountId: account.id } });
         } else if (input.role === "rider") {
           await tx.rider.create({ data: { accountId: account.id } });
         } else if (input.role === "business") {
-          await tx.businessClient.create({
-            data: { designatedAccountId: account.id, name: input.companyName, contactEmail: input.contactEmail ?? input.email,
-              statusCode: "pending_verification" },
+          await tx.authBusinessInvitation.create({
+            data: { accountId: account.id, companyName: input.companyName, contactEmail: input.contactEmail ?? input.email },
           });
         } else {
           await tx.administrator.create({ data: { accountId: account.id } });
@@ -139,7 +146,7 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
         return { account, challenge: await createChallenge(tx, account, "EMAIL_VERIFICATION") };
       });
       deliver("EMAIL_VERIFICATION", async () => challenge);
-      return accountData(account, [input.role]);
+      return accountData(account, input.role === "business" ? [] : [input.role]);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new HttpError(409, "REGISTRATION_CONFLICT", "Registration cannot be completed with these details.");
@@ -224,7 +231,7 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
     }
     const account = session.account;
     return {
-      profile: accountData(account, account.roles.map(({ role }) => role.code).filter((code) => code !== provisioningRole).sort()),
+      profile: accountData(account, account.roles.map(({ role }) => role.code).filter(isPublicRole).sort()),
       isAdministrator: account.administrator !== null,
       permissions: new Set(account.roles.flatMap(({ role }) => role.permissions.map(({ permissionCode }) => permissionCode))),
     };

@@ -29,8 +29,18 @@ model Account {
   authChallenges          AuthChallenge[]
   provisioningActions     AuthProvisioningEvent[] @relation("ProvisioningActor")
   provisioningHistory     AuthProvisioningEvent[] @relation("ProvisioningTarget")
+  businessInvitation      AuthBusinessInvitation?
 
   @@map("account")
+}
+
+model AuthBusinessInvitation {
+  accountId    String  @id @map("account_id") @db.Uuid
+  companyName  String  @map("company_name")
+  contactEmail String  @map("contact_email")
+  account      Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@map("auth_business_invitation")
 }
 
 model AuthProvisioningEvent {

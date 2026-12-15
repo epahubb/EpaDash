@@ -183,11 +183,18 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     await verify(riderEmail);
     await verify(businessEmail);
     await login(riderEmail);
-    await login(businessEmail);
+    const inviteeToken = (await login(businessEmail)).accessToken;
+    expect(business.body.data.roles).toEqual([]);
+    const invitee = await request(app).get(base + "/me").set("Authorization", bearer(inviteeToken)).expect(200);
+    expect(invitee.body.data.roles).toEqual([]);
     expect(await database.client.rider.count({ where: { accountId: rider.body.data.accountId } })).toBe(1);
-    expect(await database.client.businessClient.findFirstOrThrow({
+    expect(await database.client.businessClient.count({
       where: { designatedAccountId: business.body.data.accountId },
-    })).toMatchObject({ name: "EpaDash Clinic", statusCode: "pending_verification" });
+    })).toBe(0);
+    expect(await database.client.accountRole.count({ where: { accountId: business.body.data.accountId } })).toBe(0);
+    expect(await database.client.authBusinessInvitation.findUniqueOrThrow({
+      where: { accountId: business.body.data.accountId },
+    })).toMatchObject({ companyName: "EpaDash Clinic", contactEmail: businessEmail });
     const events = await database.client.authProvisioningEvent.findMany({ where: { actorId: admin.accountId } });
     expect(events).toHaveLength(2);
     expect(events).toEqual(expect.arrayContaining([
@@ -195,6 +202,27 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
       expect.objectContaining({ targetId: business.body.data.accountId, roleCode: "business", decision: "invited", reason: "Business enrollment" }),
     ]));
   }, 10_000);
+
+  it("removes provisioning access from an existing session after its grant is revoked", async () => {
+    const email = nextEmail();
+    const admin = await service.register({ role: "admin", name: "Scoped admin", email, canProvision: true });
+    await verify(email);
+    const { accessToken } = await login(email);
+    const internalRole = await database.client.role.create({ data: { code: `internal-${randomUUID()}` } });
+    await database.client.accountRole.create({ data: { accountId: admin.accountId, roleId: internalRole.id } });
+    const profile = await request(app).get(base + "/me").set("Authorization", bearer(accessToken)).expect(200);
+    expect(profile.body.data.roles).toEqual(["admin"]);
+    await request(app).post(base + "/register/rider").set("Authorization", bearer(accessToken))
+      .send({ name: "First rider", email: nextEmail(), reason: "Rider enrollment" }).expect(201);
+
+    const grant = await database.client.role.findUniqueOrThrow({ where: { code: "account_provisioner" } });
+    await database.client.accountRole.delete({ where: { accountId_roleId: { accountId: admin.accountId, roleId: grant.id } } });
+    const deniedEmail = nextEmail();
+    await request(app).post(base + "/register/rider").set("Authorization", bearer(accessToken))
+      .send({ name: "Second rider", email: deniedEmail, reason: "Rider enrollment" }).expect(403);
+    expect(await database.client.account.count({ where: { emailNormalized: deniedEmail } })).toBe(0);
+    await request(app).get(base + "/me").set("Authorization", bearer(accessToken)).expect(200);
+  });
 
   it("rotates a refresh token once and allows a previously rotated token to log the session out", async () => {
     const user = await activeCustomer();
