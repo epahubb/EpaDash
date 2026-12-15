@@ -10,7 +10,7 @@ function start() {
   const env = readEnvironment(process.env);
   const accessTokenKey = readAccessTokenKey(process.env, env.NODE_ENV === "production");
   const sendEmail = createEmailSender(process.env, env.NODE_ENV === "production");
-  const database = createDatabase(env.DATABASE_URL);
+  const database = createDatabase(env.DATABASE_URL, env.DB_POOL_MAX, env.DB_STATEMENT_TIMEOUT_MS);
   const auth = createAuthService(database.client, sendEmail, log, accessTokenKey);
   const server = createApp(database.check, log, auth).listen(env.PORT, env.HOST, () => {
     log("info", "server.started", { host: env.HOST, port: env.PORT });

@@ -25,7 +25,7 @@
         ],
         "operationId": "registerCustomer",
         "summary": "Register an individual customer",
-        "description": "Public signup assigns the customer role and requests email verification. The mailbox owner chooses the password during verification. The pending account cannot authenticate.",
+        "description": "Public signup requires a password and grants the customer role. The pending account cannot authenticate. The mailbox owner confirms a password during email verification.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -36,7 +36,8 @@
               },
               "example": {
                 "name": "Example Customer",
-                "email": "account@example.test"
+                "email": "account@example.test",
+                "password": "example-customer-passphrase"
               }
             }
           }
@@ -95,7 +96,7 @@
         ],
         "operationId": "registerRider",
         "summary": "Invite a rider",
-        "description": "Requires an active administrator with accounts:provision. The recipient chooses their password while redeeming the email invitation.",
+        "description": "Requires an active administrator with accounts:provision. The recipient chooses their password while redeeming the email invitation. A dedicated onboarding grant and recorded invitation reason are required.",
         "security": [
           {
             "bearerAuth": []
@@ -110,7 +111,8 @@
               },
               "example": {
                 "name": "Example Rider",
-                "email": "rider@example.test"
+                "email": "rider@example.test",
+                "reason": "Rider onboarding"
               }
             }
           }
@@ -175,7 +177,7 @@
         ],
         "operationId": "registerBusiness",
         "summary": "Invite a business client",
-        "description": "Requires an active administrator with accounts:provision. Creates the designated account and initial business record. Company verification remains separate from email verification.",
+        "description": "Requires an active administrator with accounts:provision. Creates the designated account and initial business record. Company verification remains separate from email verification. A dedicated onboarding grant and recorded invitation reason are required.",
         "security": [
           {
             "bearerAuth": []
@@ -191,7 +193,8 @@
               "example": {
                 "name": "Example Representative",
                 "email": "representative@example.test",
-                "companyName": "Example Company"
+                "companyName": "Example Company",
+                "reason": "Business enrollment"
               }
             }
           }
@@ -421,9 +424,6 @@
           },
           "415": {
             "$ref": "#/components/responses/Media"
-          },
-          "429": {
-            "$ref": "#/components/responses/Throttle"
           },
           "500": {
             "$ref": "#/components/responses/Internal"
@@ -702,7 +702,8 @@
         "additionalProperties": false,
         "required": [
           "name",
-          "email"
+          "email",
+          "password"
         ],
         "properties": {
           "name": {
@@ -720,7 +721,7 @@
             "minLength": 12,
             "maxLength": 128,
             "writeOnly": true,
-            "description": "Optional legacy field. Its value is ignored. Choose the account password when verifying ownership of the email address."
+            "description": "Password for the pending account. It is confirmed or replaced when the owner verifies the mailbox."
           }
         }
       },
@@ -729,7 +730,8 @@
         "additionalProperties": false,
         "required": [
           "name",
-          "email"
+          "email",
+          "reason"
         ],
         "properties": {
           "name": {
@@ -741,6 +743,12 @@
             "type": "string",
             "format": "email",
             "maxLength": 254
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Reason recorded with the provisioning decision."
           }
         }
       },
@@ -750,7 +758,8 @@
         "required": [
           "name",
           "email",
-          "companyName"
+          "companyName",
+          "reason"
         ],
         "properties": {
           "name": {
@@ -772,6 +781,12 @@
             "type": "string",
             "format": "email",
             "maxLength": 254
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Reason recorded with the provisioning decision."
           }
         }
       },

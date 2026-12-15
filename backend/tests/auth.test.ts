@@ -58,7 +58,7 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     if (!testUrl || !/^\/epadash_auth_test_[a-z0-9_]+$/.test(new URL(testUrl).pathname)) {
       throw new Error("Authentication tests must use a disposable epadash_auth_test_* database.");
     }
-    database = createDatabase(testUrl);
+    database = createDatabase(testUrl, 10, 3000);
     await database.check();
   });
   beforeEach(() => {
@@ -160,24 +160,24 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     await request(app).post(base + "/register/business").set("Authorization", bearer(customerToken))
       .send({ email: nextEmail(), name: "Representative", companyName: "EpaDash Clinic" }).expect(403);
 
+    const unscopedEmail = nextEmail();
+    await service.register({ role: "admin", name: "Unscoped admin", email: unscopedEmail });
+    await verify(unscopedEmail);
+    const limitedToken = (await login(unscopedEmail)).accessToken;
+    await request(app).post(base + "/register/rider").set("Authorization", bearer(limitedToken))
+      .send({ email: nextEmail(), name: "Rider", reason: "Rider onboarding" }).expect(403);
+
     const adminEmail = nextEmail();
-    const admin = await service.register({ role: "admin", name: "Admin fixture", email: adminEmail });
+    const admin = await service.register({ role: "admin", name: "Scoped admin", email: adminEmail, canProvision: true });
     await verify(adminEmail);
     const staffToken = (await login(adminEmail)).accessToken;
-    const adminRole = await database.client.role.findUniqueOrThrow({ where: { code: "admin" } });
-    const limitedRole = await database.client.role.create({ data: { code: `limited-${randomUUID()}` } });
-    await database.client.accountRole.delete({ where: { accountId_roleId: { accountId: admin.accountId, roleId: adminRole.id } } });
-    await database.client.accountRole.create({ data: { accountId: admin.accountId, roleId: limitedRole.id } });
-    await request(app).post(base + "/register/rider").set("Authorization", bearer(staffToken))
-      .send({ email: nextEmail(), name: "Rider" }).expect(403);
-    await database.client.accountRole.create({ data: { accountId: admin.accountId, roleId: adminRole.id } });
 
     const riderEmail = nextEmail();
     const businessEmail = nextEmail();
     const rider = await request(app).post(base + "/register/rider").set("Authorization", bearer(staffToken))
-      .send({ email: riderEmail, name: "Rider" }).expect(201);
+      .send({ email: riderEmail, name: "Rider", reason: "Rider onboarding" }).expect(201);
     const business = await request(app).post(base + "/register/business").set("Authorization", bearer(staffToken))
-      .send({ email: businessEmail, name: "Representative", companyName: "EpaDash Clinic" }).expect(201);
+      .send({ email: businessEmail, name: "Representative", companyName: "EpaDash Clinic", reason: "Business enrollment" }).expect(201);
     const riderProof = await messageFor(riderEmail, "EMAIL_VERIFICATION");
     await request(app).post(base + "/verify-email").send({ verificationToken: riderProof.token }).expect(400);
     await verify(riderEmail);
@@ -188,6 +188,12 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
     expect(await database.client.businessClient.findFirstOrThrow({
       where: { designatedAccountId: business.body.data.accountId },
     })).toMatchObject({ name: "EpaDash Clinic", statusCode: "pending_verification" });
+    const events = await database.client.authProvisioningEvent.findMany({ where: { actorId: admin.accountId } });
+    expect(events).toHaveLength(2);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ targetId: rider.body.data.accountId, roleCode: "rider", decision: "invited", reason: "Rider onboarding" }),
+      expect.objectContaining({ targetId: business.body.data.accountId, roleCode: "business", decision: "invited", reason: "Business enrollment" }),
+    ]));
   }, 10_000);
 
   it("rotates a refresh token once and allows a previously rotated token to log the session out", async () => {
@@ -299,11 +305,32 @@ describe.skipIf(!testUrl)("PostgreSQL authentication and onboarding", () => {
 
   it("rate limits repeated challenge requests with the normal error format", async () => {
     const email = nextEmail();
-    for (let count = 0; count < 10; count++) {
+    for (let count = 0; count < 5; count++) {
       await request(app).post(base + "/forgot-password").send({ email }).expect(202);
     }
-    const response = await request(app).post(base + "/forgot-password").send({ email }).expect(429);
+    const response = await request(app).post(base + "/forgot-password").send({ email: email.toUpperCase() }).expect(429);
     expect(response.body).toMatchObject({ code: "RATE_LIMITED", requestId: response.get("X-Request-Id") });
     expect(response.get("Retry-After")).toBeDefined();
+    await request(app).post(base + "/forgot-password").send({ email: nextEmail() }).expect(202);
+  });
+
+  it("limits login attempts for one normalized account", async () => {
+    const email = nextEmail();
+    for (let count = 0; count < 8; count++) {
+      await request(app).post(base + "/login").send({ email, password }).expect(401);
+    }
+    await request(app).post(base + "/login").send({ email: email.toUpperCase(), password }).expect(429);
+    await request(app).post(base + "/login").send({ email: nextEmail(), password }).expect(401);
+  });
+
+  it("keeps logout available after refresh is throttled", async () => {
+    const user = await activeCustomer();
+    const original = await login(user.email);
+    for (let count = 0; count < 60; count++) {
+      await request(app).post(base + "/refresh").send({ refreshToken: "invalid" }).expect(401);
+    }
+    await request(app).post(base + "/refresh").send({ refreshToken: original.refreshToken }).expect(429);
+    await request(app).post(base + "/logout").send({ refreshToken: original.refreshToken }).expect(204);
+    await request(app).get(base + "/me").set("Authorization", bearer(original.accessToken)).expect(401);
   });
 });

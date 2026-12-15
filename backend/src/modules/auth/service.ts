@@ -9,14 +9,19 @@ import { createAccessTokens } from "./access-tokens.js";
 const accessLifetime = 15 * 60;
 const refreshLifetimeMs = 14 * 24 * 60 * 60 * 1000;
 const challengeLifetimeMs = { EMAIL_VERIFICATION: 24 * 60 * 60 * 1000, PASSWORD_RESET: 30 * 60 * 1000 };
+const provisioningRole = "account_provisioner";
 
 type ChallengePurpose = AuthEmail["purpose"];
 type Registration = {
   name: string;
   email: string;
 } & (
-  | { role: "customer" | "rider" | "admin" }
-  | { role: "business"; companyName: string; contactEmail?: string }
+  | { role: "customer"; password: string }
+  | { role: "admin"; canProvision?: boolean }
+  | ({ actorId: string; reason: string } & (
+      | { role: "rider" }
+      | { role: "business"; companyName: string; contactEmail?: string }
+    ))
 );
 
 type AccountIdentity = { id: string; displayName: string; emailNormalized: string };
@@ -91,9 +96,17 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
   }
 
   async function register(input: Registration) {
-    const passwordHash = await hashPassword(createToken());
+    const passwordHash = await hashPassword(input.role === "customer" ? input.password : createToken());
     try {
       const { account, challenge } = await db.$transaction(async (tx) => {
+        if ("actorId" in input) {
+          await lockAccount(tx, input.actorId);
+          const actor = await tx.account.findUnique({ where: { id: input.actorId }, include: roleDetails });
+          if (!actor?.administrator || !canAuthenticate(actor) || !actor.roles.some(({ role }) => role.code === "admin")
+              || !actor.roles.some(({ role }) => role.permissions.some(({ permissionCode }) => permissionCode === "accounts:provision"))) {
+            throw new HttpError(403, "FORBIDDEN", "Account provisioning permission is required.");
+          }
+        }
         const role = await tx.role.findUniqueOrThrow({ where: { code: input.role } });
         const account = await tx.account.create({
           data: {
@@ -113,6 +126,15 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
           });
         } else {
           await tx.administrator.create({ data: { accountId: account.id } });
+          if (input.canProvision) {
+            const grant = await tx.role.findUniqueOrThrow({ where: { code: provisioningRole } });
+            await tx.accountRole.create({ data: { accountId: account.id, roleId: grant.id } });
+          }
+        }
+        if ("actorId" in input) {
+          await tx.authProvisioningEvent.create({ data: {
+            actorId: input.actorId, targetId: account.id, decision: "invited", roleCode: input.role, reason: input.reason,
+          } });
         }
         return { account, challenge: await createChallenge(tx, account, "EMAIL_VERIFICATION") };
       });
@@ -202,7 +224,7 @@ export function createAuthService(db: PrismaClient, sendEmail: SendAuthEmail, lo
     }
     const account = session.account;
     return {
-      profile: accountData(account, account.roles.map(({ role }) => role.code).sort()),
+      profile: accountData(account, account.roles.map(({ role }) => role.code).filter((code) => code !== provisioningRole).sort()),
       isAdministrator: account.administrator !== null,
       permissions: new Set(account.roles.flatMap(({ role }) => role.permissions.map(({ permissionCode }) => permissionCode))),
     };

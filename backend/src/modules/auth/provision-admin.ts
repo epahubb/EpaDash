@@ -12,12 +12,15 @@ async function provision() {
   const accessTokenKey = readAccessTokenKey(process.env, env.NODE_ENV === "production");
   if (!process.env.SMTP_HOST) throw new Error("Missing or invalid configuration: SMTP_HOST");
   const { values } = requireInvitation();
+  const operator = process.env.ADMIN_PROVISIONED_BY?.trim();
+  if (!operator) throw new Error("Missing or invalid configuration: ADMIN_PROVISIONED_BY");
+  const canProvision = process.env.ADMIN_CAN_PROVISION === "true";
   const sendEmail = createEmailSender(process.env, env.NODE_ENV === "production");
-  const database = createDatabase(env.DATABASE_URL);
+  const database = createDatabase(env.DATABASE_URL, env.DB_POOL_MAX, env.DB_STATEMENT_TIMEOUT_MS);
   try {
     const service = createAuthService(database.client, sendEmail, log, accessTokenKey);
-    const result = await service.register({ ...values, role: "admin" });
-    log("info", "auth.admin_invitation_queued", { accountId: result.accountId });
+    const result = await service.register({ ...values, role: "admin", canProvision });
+    log("info", "auth.admin_invitation_queued", { accountId: result.accountId, operator, canProvision });
   } finally {
     await database.disconnect();
   }

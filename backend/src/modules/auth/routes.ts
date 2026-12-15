@@ -1,17 +1,18 @@
 import { Router, type RequestHandler } from "express";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { HttpError } from "../../middleware/errors.js";
-import { tokenPattern } from "./credentials.js";
+import { digestToken, tokenPattern } from "./credentials.js";
 import type { AuthService } from "./service.js";
 
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const name = z.string().trim().min(1).max(255);
 const password = z.string().min(12).max(128);
 const proofToken = z.string().regex(tokenPattern);
-const registration = z.strictObject({ name, email, password: password.optional() });
+const registration = z.strictObject({ name, email, password });
 export const invitation = z.strictObject({ name, email });
-const businessRegistration = invitation.extend({ companyName: name, contactEmail: email.optional() });
+const staffInvitation = invitation.extend({ reason: z.string().trim().min(1).max(255) });
+const businessRegistration = staffInvitation.extend({ companyName: name, contactEmail: email.optional() });
 const loginRequest = z.strictObject({ email, password: z.string().min(1).max(128) });
 const refreshRequest = z.strictObject({ refreshToken: z.string().min(1) });
 const requestEmail = z.strictObject({ email });
@@ -46,12 +47,16 @@ const requireProvisioningAccess: RequestHandler = (_req, res, next) => {
   next();
 };
 
-function authRateLimit(limit: number) {
+function authRateLimit(limit: number, byAccount = false) {
   return rateLimit({
     windowMs: 15 * 60_000,
     limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    ...(byAccount && { keyGenerator: (req) => {
+      const parsed = email.safeParse(req.body?.email);
+      return parsed.success ? digestToken(parsed.data) : ipKeyGenerator(req.ip ?? "");
+    } }),
     handler: (_req, _res, next) => next(new HttpError(429, "RATE_LIMITED", "Too many requests. Try again later.")),
   });
 }
@@ -62,8 +67,11 @@ export function createAuthRoutes(service: AuthService) {
   const publicRegistrationLimit = authRateLimit(10);
   const provisioningLimit = authRateLimit(30);
   const loginLimit = authRateLimit(15);
+  const accountLoginLimit = authRateLimit(8, true);
   const tokenLimit = authRateLimit(60);
   const challengeRequestLimit = authRateLimit(10);
+  const accountRecoveryLimit = authRateLimit(5, true);
+  const accountVerificationLimit = authRateLimit(5, true);
   const challengeSubmitLimit = authRateLimit(20);
   router.use((_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -71,19 +79,18 @@ export function createAuthRoutes(service: AuthService) {
   });
 
   router.post("/register", publicRegistrationLimit, async (req, res) => {
-    const { name, email } = registration.parse(req.body);
-    const data = await service.register({ name, email, role: "customer" });
+    const data = await service.register({ ...registration.parse(req.body), role: "customer" });
     res.status(201).json({ data });
   });
   router.post("/register/rider", provisioningLimit, authenticate, requireProvisioningAccess, async (req, res) => {
-    const data = await service.register({ ...invitation.parse(req.body), role: "rider" });
+    const data = await service.register({ ...staffInvitation.parse(req.body), role: "rider", actorId: res.locals.auth!.profile.accountId });
     res.status(201).json({ data });
   });
   router.post("/register/business", provisioningLimit, authenticate, requireProvisioningAccess, async (req, res) => {
-    const data = await service.register({ ...businessRegistration.parse(req.body), role: "business" });
+    const data = await service.register({ ...businessRegistration.parse(req.body), role: "business", actorId: res.locals.auth!.profile.accountId });
     res.status(201).json({ data });
   });
-  router.post("/login", loginLimit, async (req, res) => {
+  router.post("/login", loginLimit, accountLoginLimit, async (req, res) => {
     const input = loginRequest.parse(req.body);
     res.json({ data: await service.login(input.email, input.password) });
   });
@@ -91,7 +98,7 @@ export function createAuthRoutes(service: AuthService) {
     const { refreshToken } = refreshRequest.parse(req.body);
     res.json({ data: await service.refresh(refreshToken) });
   });
-  router.post("/logout", tokenLimit, async (req, res) => {
+  router.post("/logout", async (req, res) => {
     const { refreshToken } = refreshRequest.parse(req.body);
     await service.logout(refreshToken);
     res.status(204).end();
@@ -99,7 +106,7 @@ export function createAuthRoutes(service: AuthService) {
   router.get("/me", authenticate, (_req, res) => {
     res.json({ data: res.locals.auth!.profile });
   });
-  router.post("/forgot-password", challengeRequestLimit, (req, res) => {
+  router.post("/forgot-password", challengeRequestLimit, accountRecoveryLimit, (req, res) => {
     const input = requestEmail.parse(req.body);
     service.requestChallenge(input.email, "PASSWORD_RESET");
     res.status(202).end();
@@ -109,7 +116,7 @@ export function createAuthRoutes(service: AuthService) {
     await service.resolveChallenge(input.resetToken, "PASSWORD_RESET", input.password);
     res.status(204).end();
   });
-  router.post("/resend-verification", challengeRequestLimit, (req, res) => {
+  router.post("/resend-verification", challengeRequestLimit, accountVerificationLimit, (req, res) => {
     const input = requestEmail.parse(req.body);
     service.requestChallenge(input.email, "EMAIL_VERIFICATION");
     res.status(202).end();
