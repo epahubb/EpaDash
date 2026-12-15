@@ -1,0 +1,1314 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "EpaDash authentication API",
+    "version": "1.0.0",
+    "description": "Authentication and account registration operations for TSK-2026-0163. These are the implemented auth operations under the courier integration contract."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "API base path."
+    }
+  ],
+  "tags": [
+    {
+      "name": "Authentication",
+      "description": "Registration, invitations, sessions, verification and recovery."
+    }
+  ],
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "registerCustomer",
+        "summary": "Register an individual customer",
+        "description": "Public signup requires a password and grants the customer role. The pending account cannot authenticate. The mailbox owner confirms a password during email verification.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Registration"
+              },
+              "example": {
+                "name": "Example Customer",
+                "email": "account@example.test",
+                "password": "example-customer-passphrase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created and verification requested.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                },
+                "example": {
+                  "data": {
+                    "accountId": "08d16203-b3a5-4a64-8136-80ecf0b6f374",
+                    "name": "Example Customer",
+                    "email": "account@example.test",
+                    "roles": [
+                      "customer"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/register/rider": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "registerRider",
+        "summary": "Invite a rider",
+        "description": "Requires an active administrator with accounts:provision. The recipient chooses their password while redeeming the email invitation. A dedicated onboarding grant and recorded invitation reason are required.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Invitation"
+              },
+              "example": {
+                "name": "Example Rider",
+                "email": "rider@example.test",
+                "reason": "Rider onboarding"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created and verification requested.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                },
+                "example": {
+                  "data": {
+                    "accountId": "08d16203-b3a5-4a64-8136-80ecf0b6f374",
+                    "name": "Example Rider",
+                    "email": "rider@example.test",
+                    "roles": [
+                      "rider"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAuth"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/register/business": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "registerBusiness",
+        "summary": "Invite a business client",
+        "description": "Requires an active administrator with accounts:provision and a recorded invitation reason. Saves company details and invites the representative to verify their email. Business approval establishes the business, designates the account, and grants business access.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessInvitation"
+              },
+              "example": {
+                "name": "Example Representative",
+                "email": "representative@example.test",
+                "companyName": "Example Company",
+                "reason": "Business enrollment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Invitee account and pending business invitation saved. Email verification requested.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                },
+                "example": {
+                  "data": {
+                    "accountId": "08d16203-b3a5-4a64-8136-80ecf0b6f374",
+                    "name": "Example Representative",
+                    "email": "representative@example.test",
+                    "roles": []
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAuth"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "login",
+        "summary": "Start a session",
+        "description": "Applies to active, email-verified customers, riders, business clients and administrators.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              },
+              "example": {
+                "email": "account@example.test",
+                "password": "example-passphrase-2026"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensResponse"
+                },
+                "example": {
+                  "data": {
+                    "accessToken": "example-access-token",
+                    "refreshToken": "example-refresh-token",
+                    "expiresInSeconds": 900
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Credentials"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "refreshSession",
+        "summary": "Rotate session tokens",
+        "description": "Replace both bearer tokens in the client. A previously rotated refresh token cannot obtain new tokens.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              },
+              "example": {
+                "refreshToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensResponse"
+                },
+                "example": {
+                  "data": {
+                    "accessToken": "example-access-token",
+                    "refreshToken": "example-refresh-token",
+                    "expiresInSeconds": 900
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/RefreshRejected"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "logout",
+        "summary": "Invalidate a session",
+        "description": "A refresh token issued to the session revokes it, even if the token was recently rotated. The response is the same for unknown or revoked tokens.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Refresh"
+              },
+              "example": {
+                "refreshToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Request completed.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "getAccount",
+        "summary": "Read the current identity",
+        "description": "Returns the identity and assigned platform roles for the authenticated account. Each protected operation checks its own permissions.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountResponse"
+                },
+                "example": {
+                  "data": {
+                    "accountId": "08d16203-b3a5-4a64-8136-80ecf0b6f374",
+                    "name": "Example Customer",
+                    "email": "account@example.test",
+                    "roles": [
+                      "customer"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoAuth"
+          },
+          "403": {
+            "description": "Operation forbidden when access policy denies the authenticated account.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/forgot-password": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "requestPasswordReset",
+        "summary": "Request password recovery",
+        "description": "The response is independent of whether the account exists. Eligible accounts receive a single-use email reset link.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailRequest"
+              },
+              "example": {
+                "email": "account@example.test"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Request accepted.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/reset-password": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "resetPassword",
+        "summary": "Reset an account password",
+        "description": "Consumes the reset token and revokes all existing sessions after a successful reset.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reset"
+              },
+              "example": {
+                "resetToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "password": "example-passphrase-2026"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Request completed.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ResetRejected"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/resend-verification": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "resendVerification",
+        "summary": "Request another verification email",
+        "description": "The response is independent of account existence. Eligible pending accounts receive a new verification message.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailRequest"
+              },
+              "example": {
+                "email": "account@example.test"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Request accepted.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    },
+    "/auth/verify-email": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "operationId": "verifyEmail",
+        "summary": "Verify an email address or accept an invitation",
+        "description": "Supply the token and choose a new password to prove ownership and activate the account. This applies to new and existing unverified accounts.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailVerificationRequest"
+              },
+              "example": {
+                "verificationToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "password": "example-passphrase-2026"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Request completed.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/VerifyRejected"
+          },
+          "413": {
+            "$ref": "#/components/responses/Size"
+          },
+          "415": {
+            "$ref": "#/components/responses/Media"
+          },
+          "429": {
+            "$ref": "#/components/responses/Throttle"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Short-lived signed EpaDash access token. The server checks its signature, claims and live session."
+      }
+    },
+    "headers": {
+      "RequestId": {
+        "description": "Server-generated request identifier.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "schemas": {
+      "Registration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "email",
+          "password"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128,
+            "writeOnly": true,
+            "description": "Password for the pending account. It is confirmed or replaced when the owner verifies the mailbox."
+          }
+        }
+      },
+      "Invitation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "email",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Reason recorded with the provisioning decision."
+          }
+        }
+      },
+      "BusinessInvitation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "email",
+          "companyName",
+          "reason"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "companyName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "contactEmail": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Reason recorded with the provisioning decision."
+          }
+        }
+      },
+      "Login": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "writeOnly": true
+          }
+        }
+      },
+      "Refresh": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refreshToken"
+        ],
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 1,
+            "writeOnly": true
+          }
+        }
+      },
+      "EmailRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        }
+      },
+      "Reset": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resetToken",
+          "password"
+        ],
+        "properties": {
+          "resetToken": {
+            "type": "string",
+            "minLength": 1,
+            "writeOnly": true
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128,
+            "writeOnly": true
+          }
+        }
+      },
+      "EmailVerificationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "verificationToken",
+          "password"
+        ],
+        "properties": {
+          "verificationToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "writeOnly": true
+          },
+          "password": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128,
+            "writeOnly": true,
+            "description": "Fresh password chosen by the verified mailbox holder."
+          }
+        }
+      },
+      "AccountResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accountId",
+              "name",
+              "email",
+              "roles"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "email": {
+                "type": "string",
+                "format": "email",
+                "maxLength": 254
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "customer",
+                    "rider",
+                    "business",
+                    "admin"
+                  ]
+                },
+                "description": "Assigned platform roles. An invitee awaiting business approval may have no assigned platform roles."
+              }
+            }
+          }
+        }
+      },
+      "TokensResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accessToken",
+              "refreshToken",
+              "expiresInSeconds"
+            ],
+            "properties": {
+              "accessToken": {
+                "type": "string"
+              },
+              "refreshToken": {
+                "type": "string"
+              },
+              "expiresInSeconds": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      },
+      "AuthenticationError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "field",
+                "message"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "Invalid": {
+        "description": "Invalid request or malformed JSON.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "examples": {
+              "primary": {
+                "value": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "malformedJson": {
+                "value": {
+                  "code": "INVALID_JSON",
+                  "message": "Send valid JSON.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NoAuth": {
+        "description": "Bearer token missing or invalid.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "UNAUTHENTICATED",
+              "message": "A valid access token is required.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "Credentials": {
+        "description": "Credentials or account status cannot be accepted.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "INVALID_CREDENTIALS",
+              "message": "Email or password could not be verified.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "RefreshRejected": {
+        "description": "Refresh token is invalid, expired or revoked.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "INVALID_REFRESH_TOKEN",
+              "message": "Sign in again.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The administrator lacks the provisioning permission.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "FORBIDDEN",
+              "message": "Account provisioning permission is required.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Registration cannot be completed with these details.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "REGISTRATION_CONFLICT",
+              "message": "Registration cannot be completed with these details.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "ResetRejected": {
+        "description": "Invalid body, or a reset request that cannot be accepted.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "examples": {
+              "primary": {
+                "value": {
+                  "code": "INVALID_RESET_REQUEST",
+                  "message": "The reset request could not be accepted.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "malformedJson": {
+                "value": {
+                  "code": "INVALID_JSON",
+                  "message": "Send valid JSON.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "invalidFields": {
+                "value": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
+            }
+          }
+        }
+      },
+      "VerifyRejected": {
+        "description": "Invalid body, or verification data that cannot be accepted.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "examples": {
+              "primary": {
+                "value": {
+                  "code": "INVALID_VERIFICATION_REQUEST",
+                  "message": "The verification request could not be accepted.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "malformedJson": {
+                "value": {
+                  "code": "INVALID_JSON",
+                  "message": "Send valid JSON.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              },
+              "invalidFields": {
+                "value": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Size": {
+        "description": "Body exceeds the JSON limit.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "BODY_TOO_LARGE",
+              "message": "Request body exceeds the size limit.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "Media": {
+        "description": "Unsupported charset or content encoding.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "UNSUPPORTED_MEDIA_TYPE",
+              "message": "The request body uses an unsupported charset or encoding.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "Throttle": {
+        "description": "Rate limit exceeded.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Retry-After": {
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Seconds until the client can retry."
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "RATE_LIMITED",
+              "message": "Too many requests. Try again later.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      },
+      "Internal": {
+        "description": "Unexpected server error.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthenticationError"
+            },
+            "example": {
+              "code": "INTERNAL_ERROR",
+              "message": "An unexpected error occurred.",
+              "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+            }
+          }
+        }
+      }
+    }
+  }
+}

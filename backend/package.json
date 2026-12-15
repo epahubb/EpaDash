@@ -3,13 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24 <25" },
+  "engines": {
+    "node": ">=24 <25"
+  },
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch --import tsx src/server.ts",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:auth": "node --env-file-if-exists=.env scripts/test-auth.mjs",
+    "auth:provision-admin": "node --env-file-if-exists=.env --import tsx src/modules/auth/provision-admin.ts",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
     "db:generate": "node --env-file-if-exists=.env node_modules/prisma/build/index.js generate",
@@ -21,11 +25,15 @@
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "express": "5.2.1",
+    "express-rate-limit": "8.7.5",
+    "jose": "6.3.1",
+    "nodemailer": "10.6.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/express": "5.0.6",
     "@types/node": "24.10.1",
+    "@types/nodemailer": "8.0.2",
     "@types/supertest": "6.0.3",
     "prisma": "7.10.1",
     "supertest": "7.1.4",

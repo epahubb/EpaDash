@@ -2,11 +2,17 @@ import { createApp } from "./app.js";
 import { readEnvironment } from "./config/env.js";
 import { createDatabase } from "./database/client.js";
 import { log } from "./middleware/logging.js";
+import { createEmailSender } from "./modules/auth/email.js";
+import { createAuthService } from "./modules/auth/service.js";
+import { readAccessTokenKey } from "./modules/auth/access-tokens.js";
 
 function start() {
   const env = readEnvironment(process.env);
+  const accessTokenKey = readAccessTokenKey(process.env, env.NODE_ENV === "production");
+  const sendEmail = createEmailSender(process.env, env.NODE_ENV === "production");
   const database = createDatabase(env.DATABASE_URL, env.DB_POOL_MAX, env.DB_STATEMENT_TIMEOUT_MS);
-  const server = createApp(database.check).listen(env.PORT, env.HOST, () => {
+  const auth = createAuthService(database.client, sendEmail, log, accessTokenKey);
+  const server = createApp(database.check, log, auth).listen(env.PORT, env.HOST, () => {
     log("info", "server.started", { host: env.HOST, port: env.PORT });
   });
 

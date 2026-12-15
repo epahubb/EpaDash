@@ -9,22 +9,102 @@ datasource db {
 }
 
 model Account {
-  id                   String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  emailNormalized      String            @unique @map("email_normalized")
-  displayName          String            @map("display_name")
-  passwordHash         String            @map("password_hash")
-  statusCode           String            @map("status_code")
-  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  customer             Customer?
-  rider                Rider?
-  administrator        Administrator?
-  designatedBusinesses BusinessClient[]
-  roles                AccountRole[]
-  requestedQuotes      DeliveryQuote[]
-  placedDeliveries     DeliveryRequest[]
+  id                      String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emailNormalized         String            @unique @map("email_normalized")
+  displayName             String            @map("display_name")
+  passwordHash            String            @map("password_hash")
+  statusCode              String            @map("status_code")
+  createdAt               DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  customer                Customer?
+  rider                   Rider?
+  administrator           Administrator?
+  designatedBusinesses    BusinessClient[]
+  roles                   AccountRole[]
+  requestedQuotes         DeliveryQuote[]
+  placedDeliveries        DeliveryRequest[]
+  emailVerifiedAt         DateTime?         @map("email_verified_at") @db.Timestamptz(6)
+  credentialSetupRequired Boolean           @default(false) @map("credential_setup_required")
+  authSessions            AuthSession[]
+  authChallenges          AuthChallenge[]
+  provisioningActions     AuthProvisioningEvent[] @relation("ProvisioningActor")
+  provisioningHistory     AuthProvisioningEvent[] @relation("ProvisioningTarget")
+  businessInvitation      AuthBusinessInvitation?
 
   @@map("account")
+}
+
+model AuthBusinessInvitation {
+  accountId    String  @id @map("account_id") @db.Uuid
+  companyName  String  @map("company_name")
+  contactEmail String  @map("contact_email")
+  account      Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@map("auth_business_invitation")
+}
+
+model AuthProvisioningEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  targetId  String   @map("target_id") @db.Uuid
+  decision  String
+  roleCode  String   @map("role_code")
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor     Account  @relation("ProvisioningActor", fields: [actorId], references: [id], onDelete: Restrict)
+  target    Account  @relation("ProvisioningTarget", fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([targetId, createdAt])
+  @@map("auth_provisioning_event")
+}
+
+model AuthSession {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId        String             @map("account_id") @db.Uuid
+  accessHash       String             @unique @map("access_hash")
+  accessExpiresAt  DateTime           @map("access_expires_at") @db.Timestamptz(6)
+  refreshExpiresAt DateTime           @map("refresh_expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime?          @map("revoked_at") @db.Timestamptz(6)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  account          Account            @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  refreshTokens    AuthRefreshToken[]
+
+  @@index([accountId, revokedAt])
+  @@index([refreshExpiresAt])
+  @@map("auth_session")
+}
+
+model AuthRefreshToken {
+  tokenHash  String      @id @map("token_hash")
+  sessionId  String      @map("session_id") @db.Uuid
+  consumedAt DateTime?   @map("consumed_at") @db.Timestamptz(6)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("auth_refresh_token")
+}
+
+enum AuthChallengePurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model AuthChallenge {
+  id              String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId       String               @map("account_id") @db.Uuid
+  purpose         AuthChallengePurpose
+  emailNormalized String               @map("email_normalized")
+  tokenHash       String               @unique @map("token_hash")
+  expiresAt       DateTime             @map("expires_at") @db.Timestamptz(6)
+  consumedAt      DateTime?            @map("consumed_at") @db.Timestamptz(6)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  account         Account              @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, purpose, consumedAt])
+  @@index([expiresAt])
+  @@map("auth_challenge")
 }
 
 model Customer {
