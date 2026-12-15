@@ -198,7 +198,7 @@ Test references below refer to named cases in [tests/auth.test.ts](tests/auth.te
 | ID | Requirement and implementation | Verification | Status | Outstanding |
 | --- | --- | --- | --- | --- |
 | AUTH-01 | Customer registration in `routes.ts` and `service.ts` | Customer registration, duplicate email, and unsolicited registration cases | Verified | Frontend verification screen needs the password step. |
-| AUTH-02 | Authorised rider enrollment in `routes.ts` and `service.ts` | Rider and business invitation case checks authorisation, profile creation and login | Verified | Rider verification workflow follows in TSK-2026-0164. |
+| AUTH-02 | Authorised rider enrollment in `routes.ts` and `service.ts` | Rider and business invitation case checks authorisation, profile creation and login | Verified | TSK-2026-0164 implements [rider verification](docs/api/account-management.md#access-and-workflow). |
 | AUTH-03 | Authorised business invitation in `service.ts` | The invitation preserves company details and supports verified login while approval is pending | Verified | Designation at approval is implemented by TSK-2026-0164. Evidence intake follows in TSK-2026-0169. |
 | AUTH-04 | Login for all four roles in `service.ts` | Customer registration, invitation, invalid credentials and status cases | Verified | — |
 | AUTH-05 | Logout and session invalidation in `service.ts` | Rotation, revoked-session replay and concurrent logout/refresh cases | Verified | — |

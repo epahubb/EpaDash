@@ -12,7 +12,7 @@ TSK-2026-0164 builds on the authenticated session and invitation model from TSK-
 | List accounts | Administrator with `accounts:read` | Paginated identity and platform roles. |
 | Change account status | Administrator with `accounts:status` | Change another account to active, inactive or suspended. Restriction revokes sessions in the same transaction. Reactivating an unverified account returns it to pending verification. |
 | Record rider verification | Administrator with `riders:verify` | Append the reviewer, decision and optional reason. A retry of the current decision from the same reviewer with the same reason returns the existing outcome. |
-| Review business invitations | Administrator with `businesses:verify` | List invitations, contact verification and decisions. Approval requires an active invitee who verified their email. The approval transaction creates the business, sets its designated account, grants the business role and records the decision and audit event. A rejection leaves the business and role unassigned. |
+| Review business invitations | Administrator with `businesses:verify` | List invitations, invitee account email verification and decisions. Approval requires an active invitee who verified their email. The approval transaction creates the business, sets its designated account, grants the business role and records the decision and audit event. A rejection leaves the business and role unassigned. |
 
 Profile reads use the authenticated account or a current designation. Request validation rejects extra writable fields. A missing or out-of-scope business returns 404 to callers who hold the business role. An account with the wrong role receives 403. Platform role codes stay stable and staff grants are resolved from PostgreSQL at request time.
 
@@ -93,7 +93,7 @@ Verification status for D01–D12 and AC01–AC07 is **Verified** on disposable 
 | D06 | Administrator account management | Scoped, paginated account listing and status changes. Tests check public fields, cursor paging and denial without the grant. |
 | D07 / AC04 | Activation, deactivation and suspension | Status mutation and session revocation in one transaction. Tests verify both restrictions and fresh login after activation. |
 | D08 / AC05 | Rider verification | Staff decision endpoint retains history. Tests cover permission, repeats and a later change of decision. |
-| D09 / AC05 | Business verification | Queue and decision endpoint. Tests cover approval, verified contact, concurrent retry, rejection and immutable decisions. |
+| D09 / AC05 | Business verification | Queue and decision endpoint. Tests cover approval, invitee account email verification, concurrent retry, rejection and immutable decisions. |
 | D10 | Authorization middleware | Reuses the bearer session principal and adds role or staff grant checks. Tests cover 401, 403 and scoped 404. |
 | D11 / AC06 | User activity and sensitive-operation audit | Transactional audit records for profile, availability, status, verification and internal staff grants. Tests check recorded actor, reason and request ID. |
 | D12 / AC07 | Access validation, tested and documented APIs | Strict body/query validation, OpenAPI and PostgreSQL HTTP tests. |
