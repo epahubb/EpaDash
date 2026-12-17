@@ -1,0 +1,310 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "EpaDash system health API",
+    "version": "0.1.0",
+    "description": "Operational liveness and PostgreSQL readiness for the server foundation."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3000/api/v1",
+      "description": "Default local development server."
+    }
+  ],
+  "tags": [
+    {
+      "name": "System health",
+      "description": "Operational checks that require no authentication."
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getLiveness",
+        "summary": "Check HTTP service liveness",
+        "tags": [
+          "System health"
+        ],
+        "description": "Does not query PostgreSQL. This endpoint accepts no query parameters.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The HTTP service is running.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "status": {
+                          "const": "ok"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "status": "ok"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameter.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f",
+                  "details": [
+                    {
+                      "field": "query",
+                      "message": "Unrecognized query parameter."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected application failure.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "INTERNAL_ERROR",
+                  "message": "An unexpected error occurred.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "summary": "Check PostgreSQL readiness",
+        "tags": [
+          "System health"
+        ],
+        "description": "Executes a lightweight PostgreSQL query. This endpoint accepts no query parameters.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "PostgreSQL is reachable.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                },
+                "description": "Readiness results are not cached."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "status"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "status": {
+                          "const": "ready"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "data": {
+                    "status": "ready"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameter.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                },
+                "description": "Readiness results are not cached."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "INVALID_REQUEST",
+                  "message": "Check the request fields.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f",
+                  "details": [
+                    {
+                      "field": "query",
+                      "message": "Unrecognized query parameter."
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected application failure.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "INTERNAL_ERROR",
+                  "message": "An unexpected error occurred.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL did not pass the readiness probe.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                },
+                "description": "Readiness results are not cached."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "DATABASE_UNAVAILABLE",
+                  "message": "Database is not ready.",
+                  "requestId": "8bff1e54-c7b6-4f19-a919-7b8730fc329f"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "RequestId": {
+        "description": "Server-generated request identifier.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "field",
+                "message"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
