@@ -13,7 +13,7 @@ const provisioningRole = "account_provisioner";
 const publicRoles = ["customer", "rider", "business", "admin"] as const;
 type PublicRole = typeof publicRoles[number];
 
-function isPublicRole(code: string): code is PublicRole {
+export function isPublicRole(code: string): code is PublicRole {
   return publicRoles.some((role) => role === code);
 }
 
@@ -40,7 +40,7 @@ function accountData(account: AccountIdentity, roles: PublicRole[]) {
   return { accountId: account.id, name: account.displayName, email: account.emailNormalized, roles };
 }
 
-function canAuthenticate(account: { statusCode: string; emailVerifiedAt: Date | null; credentialSetupRequired: boolean }) {
+export function canAuthenticate(account: { statusCode: string; emailVerifiedAt: Date | null; credentialSetupRequired: boolean }) {
   return account.statusCode === "active" && account.emailVerifiedAt !== null && !account.credentialSetupRequired;
 }
 
@@ -59,7 +59,7 @@ function invalidChallenge(purpose: ChallengePurpose) {
 }
 
 // All auth-state mutations on an existing account acquire this row lock first.
-async function lockAccount(tx: Prisma.TransactionClient, id: string) {
+export async function lockAccount(tx: Prisma.TransactionClient, id: string) {
   await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" = ${id}::uuid FOR UPDATE`;
 }
 

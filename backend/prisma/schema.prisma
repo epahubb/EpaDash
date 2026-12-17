@@ -30,6 +30,7 @@ model Account {
   provisioningActions     AuthProvisioningEvent[] @relation("ProvisioningActor")
   provisioningHistory     AuthProvisioningEvent[] @relation("ProvisioningTarget")
   businessInvitation      AuthBusinessInvitation?
+  accountAuditEvents      AccountAuditEvent[]
 
   @@map("account")
 }
@@ -39,8 +40,42 @@ model AuthBusinessInvitation {
   companyName  String  @map("company_name")
   contactEmail String  @map("contact_email")
   account      Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  verification BusinessVerification?
 
   @@map("auth_business_invitation")
+}
+
+model BusinessVerification {
+  accountId     String                 @id @map("account_id") @db.Uuid
+  reviewerId    String                 @map("reviewer_id") @db.Uuid
+  businessId    String?                @unique @map("business_id") @db.Uuid
+  decisionCode  String                 @map("decision_code")
+  reason        String
+  decidedAt     DateTime               @default(now()) @map("decided_at") @db.Timestamptz(6)
+  invitation    AuthBusinessInvitation @relation(fields: [accountId], references: [accountId], onDelete: Restrict)
+  reviewer      Administrator          @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  business      BusinessClient?        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@index([reviewerId])
+  @@map("business_verification")
+}
+
+model AccountAuditEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id") @db.Uuid
+  action     String
+  decision   String?
+  reason     String?
+  requestId  String   @map("request_id") @db.Uuid
+  databaseOperator String? @map("database_operator")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor      Account  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([targetType, targetId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("account_audit_event")
 }
 
 model AuthProvisioningEvent {
@@ -139,6 +174,7 @@ model BusinessClient {
   designatedAccount   Account           @relation(fields: [designatedAccountId], references: [id], onDelete: Restrict)
   quotes              DeliveryQuote[]
   deliveries          DeliveryRequest[]
+  verification        BusinessVerification?
 
   @@index([designatedAccountId])
   @@map("business_client")
@@ -150,6 +186,7 @@ model Administrator {
   account       Account             @relation(fields: [accountId], references: [id], onDelete: Restrict)
   verifications RiderVerification[]
   assignments   RiderAssignment[]
+  businessVerifications BusinessVerification[]
 
   @@map("administrator")
 }
