@@ -5,8 +5,8 @@ import type { AuthService } from "../auth/service.js";
 import { forbidden, permissions, type AccountService } from "./service.js";
 
 const id = z.uuid().transform((value) => value.toLowerCase());
-const name = z.string().trim().min(1).max(255);
-const reason = z.string().trim().min(1).max(255);
+const name = z.string().trim().min(1).max(255).refine((value) => !value.includes("\u0000"), "Text must not contain a null character.");
+const reason = name;
 const customerUpdate = z.strictObject({ name: name.optional(), phone: z.string().regex(/^\+[1-9][0-9]{6,14}$/).optional() })
   .refine((value) => value.name !== undefined || value.phone !== undefined, "Supply a name or phone number.");
 const availability = z.strictObject({ available: z.boolean() });
@@ -19,14 +19,14 @@ const accountStatus = z.strictObject({ status: z.enum(["active", "inactive", "su
 const riderVerification = z.strictObject({ verified: z.boolean(), reason: reason.optional() });
 const businessVerification = z.strictObject({ verified: z.boolean(), reason });
 
-function requireRole(role: "customer" | "rider" | "business"): RequestHandler {
+export function requireRole(role: "customer" | "rider" | "business"): RequestHandler {
   return (_req, res, next) => {
     if (!res.locals.auth?.profile.roles.includes(role)) throw forbidden();
     next();
   };
 }
 
-function requireStaffPermission(permission: typeof permissions[keyof typeof permissions]): RequestHandler {
+export function requireStaffPermission(permission: typeof permissions[keyof typeof permissions]): RequestHandler {
   return (_req, res, next) => {
     const principal = res.locals.auth;
     if (!principal?.isAdministrator || !principal.profile.roles.includes("admin") || !principal.permissions.has(permission)) {

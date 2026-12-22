@@ -702,7 +702,7 @@
         ],
         "operationId": "listBusinessInvitations",
         "summary": "List business invitations and decisions",
-        "description": "Requires businesses:verify. Returns the review queue and its recorded decisions.",
+        "description": "Requires businesses:verify. Lists legacy invitations and recorded decisions. Pending invitations with a certificate-backed application are reviewed through /admin/business-applications.",
         "parameters": [
           {
             "name": "cursor",
@@ -780,7 +780,7 @@
         ],
         "operationId": "setBusinessVerification",
         "summary": "Decide a business invitation",
-        "description": "Requires businesses:verify. Approval requires an active email-verified invitee and atomically creates the business, designation and role. A repeated decision with the same reason returns the recorded outcome.",
+        "description": "Requires businesses:verify. Legacy decided outcomes remain available for identical retry. New approvals require the certificate-backed business application API. An invitation without a submitted application may be rejected through this endpoint.",
         "parameters": [
           {
             "name": "accountId",

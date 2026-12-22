@@ -6,6 +6,7 @@ import { createEmailSender } from "./modules/auth/email.js";
 import { createAuthService } from "./modules/auth/service.js";
 import { readAccessTokenKey } from "./modules/auth/access-tokens.js";
 import { createAccountService } from "./modules/accounts/service.js";
+import { createBusinessService } from "./modules/businesses/service.js";
 
 function start() {
   const env = readEnvironment(process.env);
@@ -14,7 +15,8 @@ function start() {
   const database = createDatabase(env.DATABASE_URL, env.DB_POOL_MAX, env.DB_STATEMENT_TIMEOUT_MS);
   const auth = createAuthService(database.client, sendEmail, log, accessTokenKey);
   const accounts = createAccountService(database.client);
-  const server = createApp(database.check, log, auth, accounts).listen(env.PORT, env.HOST, () => {
+  const businesses = createBusinessService(database.client);
+  const server = createApp(database.check, log, auth, accounts, businesses).listen(env.PORT, env.HOST, () => {
     log("info", "server.started", { host: env.HOST, port: env.PORT });
   });
 

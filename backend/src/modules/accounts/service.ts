@@ -7,18 +7,19 @@ export const permissions = {
   manageAccountStatus: "accounts:status",
   verifyRiders: "riders:verify",
   verifyBusinesses: "businesses:verify",
+  manageBusinessStatus: "businesses:status",
 } as const;
 
 type StaffPermission = typeof permissions[keyof typeof permissions];
-type AuditContext = { actorId: string; requestId: string };
-type PageInput = { cursor?: string; limit: number };
+export type AuditContext = { actorId: string; requestId: string };
+export type PageInput = { cursor?: string; limit: number };
 type AccountStatus = "active" | "inactive" | "suspended";
 
 export function forbidden() {
   return new HttpError(403, "FORBIDDEN", "This operation is forbidden.");
 }
 
-function notFound() {
+export function notFound() {
   return new HttpError(404, "NOT_FOUND", "The requested resource was not found.");
 }
 
@@ -79,12 +80,12 @@ function invitationView(invitation: Prisma.AuthBusinessInvitationGetPayload<{ se
   };
 }
 
-function page<T, K extends keyof T>(rows: T[], limit: number, key: K, project: (row: T) => unknown) {
+export function page<T, K extends keyof T>(rows: T[], limit: number, key: K, project: (row: T) => unknown) {
   const items = rows.slice(0, limit);
   return { items: items.map(project), page: rows.length > limit ? { nextCursor: items[limit - 1][key] } : {} };
 }
 
-async function requireCurrentStaff(db: Prisma.TransactionClient, accountId: string, permission: StaffPermission) {
+export async function requireCurrentStaff(db: Prisma.TransactionClient, accountId: string, permission: StaffPermission) {
   const staff = await db.administrator.findFirst({
     where: { accountId, account: {
       statusCode: "active", emailVerifiedAt: { not: null }, credentialSetupRequired: false,
@@ -99,12 +100,12 @@ async function requireCurrentStaff(db: Prisma.TransactionClient, accountId: stri
   return staff.id;
 }
 
-async function lockStaffAndTarget(tx: Prisma.TransactionClient, actorId: string, targetId: string) {
+export async function lockStaffAndTarget(tx: Prisma.TransactionClient, actorId: string, targetId: string) {
   await tx.$queryRaw`SELECT "id" FROM "account" WHERE "id" IN (${actorId}::uuid, ${targetId}::uuid)
     ORDER BY "id" FOR UPDATE`;
 }
 
-async function requireCurrentRole(tx: Prisma.TransactionClient, accountId: string, code: "customer" | "rider" | "business") {
+export async function requireCurrentRole(tx: Prisma.TransactionClient, accountId: string, code: "customer" | "rider" | "business") {
   const account = await tx.account.findFirst({
     where: { id: accountId, roles: { some: { role: { code } } } },
     select: { statusCode: true, emailVerifiedAt: true, credentialSetupRequired: true },
@@ -112,7 +113,7 @@ async function requireCurrentRole(tx: Prisma.TransactionClient, accountId: strin
   if (!account || !canAuthenticate(account)) throw forbidden();
 }
 
-function audit(tx: Prisma.TransactionClient, context: AuditContext, event: {
+export function audit(tx: Prisma.TransactionClient, context: AuditContext, event: {
   targetType: string; targetId: string; action: string; decision?: string; reason?: string;
 }) {
   return tx.accountAuditEvent.create({ data: { ...context, ...event } });
@@ -232,7 +233,10 @@ export function createAccountService(db: PrismaClient) {
 
     async listBusinessInvitations(input: PageInput) {
       const invitations = await db.authBusinessInvitation.findMany({
-        where: input.cursor ? { accountId: { gt: input.cursor } } : undefined,
+        where: {
+          ...(input.cursor && { accountId: { gt: input.cursor } }),
+          OR: [{ verification: { isNot: null } }, { account: { businessApplications: { none: {} } } }],
+        },
         orderBy: { accountId: "asc" }, take: input.limit + 1, select: invitationSelect,
       });
       return page(invitations, input.limit, "accountId", invitationView);
@@ -253,20 +257,11 @@ export function createAccountService(db: PrismaClient) {
           throw conflict("The business invitation has already been decided.");
         }
         if (!invitation.verification) {
-          let businessId: string | undefined;
-          if (input.verified) {
-            if (!canAuthenticate(invitation.account)) throw conflict("The invited account must be active and email verified.");
-            const business = await tx.businessClient.create({ data: {
-              designatedAccountId: accountId, name: invitation.companyName,
-              contactEmail: invitation.contactEmail, statusCode: "active",
-            }, select: { id: true } });
-            businessId = business.id;
-            const role = await tx.role.findUniqueOrThrow({ where: { code: "business" }, select: { id: true } });
-            await tx.accountRole.upsert({ where: { accountId_roleId: { accountId, roleId: role.id } },
-              create: { accountId, roleId: role.id }, update: {} });
+          if (input.verified || await tx.businessApplication.count({ where: { accountId } })) {
+            throw conflict("Review the certificate-backed business application through the business application API.");
           }
           await tx.businessVerification.create({
-            data: { accountId, reviewerId, businessId, decisionCode, reason: input.reason },
+            data: { accountId, reviewerId, decisionCode, reason: input.reason },
           });
           await audit(tx, context, { targetType: "business_invitation", targetId: accountId,
             action: "verification.decided", decision: decisionCode, reason: input.reason });
