@@ -12,8 +12,8 @@ const name = z.string().trim().min(1).max(255).refine((value) => !value.includes
 const contactEmail = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const phone = z.string().trim().regex(/^\+[1-9][0-9]{6,14}$/);
 const address = z.string().trim().min(1).max(500).refine((value) => !value.includes("\u0000"), "Text must not contain a null character.");
-const jurisdiction = z.string().trim().toUpperCase().pipe(z.string().regex(/^[A-Z]{2}$/));
-const registrationNumber = z.string().max(128).transform((value) => value.replace(/\s/g, "").toUpperCase())
+const jurisdiction = z.string().trim().regex(/^[A-Za-z]{2}$/).toUpperCase();
+const registrationNumber = z.string().max(128).regex(/^[A-Za-z0-9./\s-]+$/).transform((value) => value.replace(/\s/g, "").toUpperCase())
   .pipe(z.string().regex(/^[A-Z0-9][A-Z0-9./-]{0,63}$/));
 const certificate = z.string().max(1398104).transform((value, ctx) => {
   const bytes = Buffer.from(value, "base64");

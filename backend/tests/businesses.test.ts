@@ -84,13 +84,20 @@ describe.skipIf(!url)("Business application management on PostgreSQL", () => {
     app = createApp(database.check, log, auth, createAccountService(database.client), createBusinessService(database.client));
   });
 
-  it("completes an actual emailed invitation and enforces live permissions and immutable evidence", async () => {
+  it("completes the invitation and captured email verification flow and enforces live permissions and immutable evidence", async () => {
     const inviter = await fixture(["admin", "account_provisioner"]);
     const reviewer = await fixture(["admin", "business_verifier"]);
     const newOwner = await fixture(["business"]);
     const address = `${randomUUID()}@example.test`;
-    const invitation = await request(app).post(`${api}/auth/register/business`).set("Authorization", await signIn(inviter.emailNormalized))
-      .send({ name: "Representative", email: address, companyName: "New company", reason: "Approved invitation" }).expect(201);
+    const inviterToken = await signIn(inviter.emailNormalized);
+    const invitationInput = { name: "Representative", email: address, companyName: "New company", reason: "Approved invitation" };
+    for (const field of ["name", "companyName", "reason"] as const) {
+      await request(app).post(`${api}/auth/register/business`).set("Authorization", inviterToken)
+        .send({ ...invitationInput, [field]: "Invalid\u0000text" }).expect(400);
+    }
+    expect(await database.client.account.count({ where: { emailNormalized: address } })).toBe(0);
+    const invitation = await request(app).post(`${api}/auth/register/business`).set("Authorization", inviterToken)
+      .send(invitationInput).expect(201);
     const mail = await vi.waitFor(() => {
       const item = sent.find((message) => message.to === address);
       if (!item) throw new Error("Invitation email was not sent");
@@ -99,10 +106,17 @@ describe.skipIf(!url)("Business application management on PostgreSQL", () => {
     await request(app).post(`${api}/auth/verify-email`).send({ verificationToken: mail.token, password }).expect(204);
     const token = await signIn(address);
     const staffToken = await signIn(reviewer.emailNormalized);
-    const initial = await submit(token, registration()).expect(201);
+    const companyEmail = `company-${randomUUID()}@example.test`;
+    const initial = await submit(token, registration({ contactEmail: companyEmail })).expect(201);
     const applicationId = initial.body.data.applicationId;
-    const queue = await request(app).get(staff).query({ limit: 100 }).set("Authorization", staffToken).expect(200);
-    expect(queue.body.data.items).toEqual(expect.arrayContaining([expect.objectContaining({ applicationId, verificationStatus: "pending" })]));
+    let cursor: string | undefined;
+    let listed: unknown;
+    do {
+      const queue = await request(app).get(staff).query({ limit: 100, ...(cursor && { cursor }) }).set("Authorization", staffToken).expect(200);
+      listed = queue.body.data.items.find((item: { applicationId: string }) => item.applicationId === applicationId);
+      cursor = queue.body.data.page.nextCursor;
+    } while (!listed && cursor);
+    expect(listed).toMatchObject({ applicationId, verificationStatus: "pending", contactEmail: companyEmail });
     await request(app).get(`${staff}/${applicationId}/certificate`).set("Authorization", staffToken).expect(200);
     const approved = await decide(staffToken, applicationId, true, "Certificate checked").expect(200);
     const businessId = approved.body.data.businessId;
@@ -114,7 +128,9 @@ describe.skipIf(!url)("Business application management on PostgreSQL", () => {
     await request(app).get(`${staff}/${applicationId}/certificate`).set("Authorization", staffToken).expect(403);
     await decide(staffToken, applicationId, true, "Certificate checked").expect(403);
     expect(await database.client.businessClient.count({ where: { id: businessId, designatedAccountId: invitation.body.data.accountId } })).toBe(1);
-    await request(app).get(`${api}/businesses/${businessId}/registration`).set("Authorization", token).expect(200);
+    const profile = await request(app).get(`${api}/businesses/${businessId}/registration`).set("Authorization", token).expect(200);
+    expect(profile.body.data.contactEmail).toBe(companyEmail);
+    expect((await database.client.account.findUniqueOrThrow({ where: { id: invitation.body.data.accountId } })).emailNormalized).toBe(address);
     await database.client.businessClient.update({ where: { id: businessId }, data: { designatedAccountId: newOwner.id } });
     await request(app).get(`${api}/businesses/${businessId}/registration`).set("Authorization", token).expect(404);
     await request(app).patch(`${api}/businesses/${businessId}/registration`).set("Authorization", token).send({ contactPerson: "Stale representative" }).expect(404);
@@ -142,6 +158,8 @@ describe.skipIf(!url)("Business application management on PostgreSQL", () => {
     await submit(await signIn(regular.emailNormalized), registration()).expect(403);
     await request(app).post(applications).set("Authorization", token).send(registration()).expect(400);
     await submit(token, registration({ registrationJurisdiction: "GHA" })).expect(400);
+    await submit(token, registration({ registrationJurisdiction: "ß" })).expect(400);
+    await submit(token, registration({ registrationNumber: "CS-ß123" })).expect(400);
     await submit(token, registration({ contactPhone: "123456" })).expect(400);
     await submit(token, registration({ certificateBase64: Buffer.from("invalid certificate").toString("base64") })).expect(400);
     await submit(token, registration({ certificateBase64: "!!!!!!!!!!!!!!!!" })).expect(400);
