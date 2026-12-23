@@ -63,6 +63,8 @@ All paths are relative to `/api/v1`. JSON success responses use `{ data: ... }`,
 
 An identical booking creation or eligible update replay returns the recorded original response. The service establishes current access before returning a replay. A reused key with changed request content or a conflicting quote claim returns 409.
 
+Idempotency records include a 24-hour expiry timestamp. The current implementation retains records until a controlled cleanup runs. Before live rollout, the data owner must approve retention and cleanup of replay bodies, including the pickup and recipient information in update responses. Cleanup must preserve the agreed retry window and operational audit history.
+
 Historical database rows may lack the newly required parcel, contact or payment records. Incomplete bookings return `BOOKING_INCOMPLETE` for a detailed read and are excluded from the list. These records require controlled reconciliation before client rollout.
 
 Grant the internal `dispatch_staff` role using the established authorised staff grant command. The role carries `dispatch:manage`. Staff permission alone does not grant a right to mutate the booking contacts or access non-dispatchable details.

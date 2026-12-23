@@ -127,14 +127,16 @@ describe.skipIf(!url)("Delivery booking and parcel management on PostgreSQL", ()
       .toEqual([expect.objectContaining({ eventCode: "booking.created", processedAt: null })]);
     const detail = await request(app).get(`${bookings}/${reference}`).set("Authorization", token).expect(200);
     expect(detail.body.data).toMatchObject({ ...cash.body.data, pickup, dropoff, parcel, sender, recipient, instructions: "Call when arriving" });
-    const onlineQuote = await quote(token).expect(201);
+    const { category: _category, ...defaultParcel } = parcel;
+    const onlineQuote = await quote(token, { parcel: defaultParcel }).expect(201);
     const online = await create(token, onlineQuote.body.data.quoteId, randomUUID(), { paymentMethod: "online" }).expect(201);
     expect(online.body.data).toMatchObject({ paymentMethod: "online", status: "awaiting_payment", price });
     expect(online.body.data.deliveryReference).not.toBe(reference);
     const onlineRecord = await database.client.deliveryRequest.findUniqueOrThrow({
-      where: { reference: online.body.data.deliveryReference }, include: { payment: true, statusEvents: true },
+      where: { reference: online.body.data.deliveryReference }, include: { payment: true, statusEvents: true, parcel: true },
     });
     expect(onlineRecord.payment).toMatchObject({ method: "online", amountMinor: 1300n, collectionState: "pending" });
+    expect(onlineRecord.parcel?.category).toBe("general");
     expect(onlineRecord.statusEvents).toEqual([expect.objectContaining({ statusCode: "awaiting_payment" })]);
     expect(await database.client.notificationEvent.count({ where: { statusEventId: onlineRecord.statusEvents[0].id } })).toBe(1);
   });
@@ -150,6 +152,7 @@ describe.skipIf(!url)("Delivery booking and parcel management on PostgreSQL", ()
     await quote(token, { pickup: { line1: "Street", locality: "Accra", latitude: 5 } }).expect(400);
     await quote(token, { pickup: { ...pickup, latitude: 91 } }).expect(400);
     await quote(token, { parcel: { ...parcel, category: "unsupported" } }).expect(400);
+    await quote(token, { parcel: { ...parcel, category: "fragile" } }).expect(201);
     await quote(token, { parcel: { ...parcel, weightGrams: 10001 } }).expect(400);
     await quote(token, { parcel: { ...parcel, dimensionsCm: { length: 101, width: 10, height: 10 } } }).expect(400);
     await quote(token, { parcel: { ...parcel, description: "invalid\u0000text" } }).expect(400);
@@ -257,6 +260,10 @@ describe.skipIf(!url)("Delivery booking and parcel management on PostgreSQL", ()
     const onlineQuote = await quote(token, { businessId: business.id }).expect(201);
     const online = await create(token, onlineQuote.body.data.quoteId, randomUUID(), { businessId: business.id, paymentMethod: "online" }).expect(201);
     await request(app).get(`${bookings}/${online.body.data.deliveryReference}`).set("Authorization", staffToken).expect(404);
+    const activeHistory = await request(app).get(bookings).set("Authorization", token).expect(200);
+    expect(activeHistory.body.data.items.map((item: { deliveryReference: string }) => item.deliveryReference).sort())
+      .toEqual([reference, online.body.data.deliveryReference].sort());
+    expect((await request(app).get(bookings).set("Authorization", otherToken).expect(200)).body.data.items).toEqual([]);
     await database.client.businessClient.update({ where: { id: business.id }, data: { statusCode: "inactive" } });
     await request(app).get(`${bookings}/${reference}`).set("Authorization", token).expect(404);
     await amend(token, reference, { instructions: "Forbidden" }).expect(404);
@@ -265,6 +272,10 @@ describe.skipIf(!url)("Delivery booking and parcel management on PostgreSQL", ()
     await create(token, issued.body.data.quoteId, key, { businessId: business.id }).expect(403);
     await database.client.businessClient.update({ where: { id: business.id }, data: { statusCode: "active", designatedAccountId: other.id } });
     await create(token, issued.body.data.quoteId, key, { businessId: business.id }).expect(403);
+    const replacementBusiness = await businessFor(representative.id);
+    const replacementQuote = await quote(token, { businessId: replacementBusiness.id }).expect(201);
+    const conflict = await create(token, replacementQuote.body.data.quoteId, key, { businessId: replacementBusiness.id }).expect(409);
+    expect(conflict.body.code).toBe("IDEMPOTENCY_CONFLICT");
     await amend(token, reference, { instructions: "New instructions" }, editKey).expect(404);
     await request(app).get(`${bookings}/${reference}`).set("Authorization", otherToken).expect(200);
     const grant = await database.client.role.findUniqueOrThrow({ where: { code: "dispatch_staff" } });
@@ -283,13 +294,15 @@ describe.skipIf(!url)("Delivery booking and parcel management on PostgreSQL", ()
     const created = await create(token, quoteId, key).expect(201);
     const reference = created.body.data.deliveryReference;
     const updatedContact = { name: "Updated Sender", phone: "+233250111111" };
+    const updatedRecipient = { name: "Updated Recipient", phone: "+233250222222" };
     await amend(otherToken, reference, { sender: updatedContact }).expect(404);
     await amend(token, reference, { pickup: dropoff }).expect(400);
     await amend(token, reference, {}).expect(400);
     const changeKey = randomUUID();
-    const payload = { sender: updatedContact, instructions: null };
+    const payload = { sender: updatedContact, recipient: updatedRecipient, instructions: null };
     const change = await amend(token, reference, payload, changeKey).expect(200);
-    expect(change.body.data).toMatchObject({ sender: updatedContact, price, pickup, dropoff, parcel });
+    expect(change.body.data).toMatchObject({ sender: updatedContact, recipient: updatedRecipient, price, pickup, dropoff, parcel });
+    expect((await request(app).get(`${bookings}/${reference}`).set("Authorization", token).expect(200)).body.data.recipient).toEqual(updatedRecipient);
     expect((await amend(token, reference, payload, changeKey).expect(200)).body).toEqual(change.body);
     await amend(token, reference, { instructions: "Different update" }, changeKey).expect(409);
     expect((await create(token, quoteId, key).expect(201)).body).toEqual(created.body);

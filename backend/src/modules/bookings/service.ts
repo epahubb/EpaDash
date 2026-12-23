@@ -96,8 +96,8 @@ function detailView(row: Delivery) {
 async function replay(tx: Prisma.TransactionClient, context: AuditContext, operation: string, key: string, hash: string) {
   const record = await tx.idempotencyRecord.findUnique({ where: { accountId_operation_requestKey: { accountId: context.actorId, operation, requestKey: key } } });
   if (!record) return undefined;
-  await lockOwnedBooking(tx, context.actorId, record.resourceReference);
   if (record.requestHash !== hash) throw conflict("The idempotency key has already been used with different data.", "IDEMPOTENCY_CONFLICT");
+  await lockOwnedBooking(tx, context.actorId, record.resourceReference);
   return record.responseBody;
 }
 
