@@ -32,6 +32,8 @@ model Account {
   businessInvitation      AuthBusinessInvitation?
   accountAuditEvents      AccountAuditEvent[]
   businessApplications    BusinessApplication[]
+  deliveryStatusEvents    DeliveryStatusEvent[]
+  idempotencyRecords      IdempotencyRecord[]
 
   @@map("account")
 }
@@ -331,18 +333,109 @@ model DeliveryRequest {
   businessId        String?           @map("business_id") @db.Uuid
   currentStatusCode String            @map("current_status_code")
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  instructions      String?
   quote             DeliveryQuote     @relation(fields: [quoteId], references: [id], onDelete: Restrict)
   placedBy          Account           @relation(fields: [placedByAccountId], references: [id], onDelete: Restrict)
   customer          Customer?         @relation(fields: [customerId], references: [id], onDelete: Restrict)
   business          BusinessClient?   @relation(fields: [businessId], references: [id], onDelete: Restrict)
   addresses         DeliveryAddress[]
   assignments       RiderAssignment[]
+  parcel            Parcel?
+  contacts          DeliveryContact[]
+  payment           DeliveryPayment?
+  statusEvents      DeliveryStatusEvent[]
 
   @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([businessId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([currentStatusCode, createdAt, id])
   @@index([placedByAccountId])
   @@map("delivery_request")
+}
+
+model Parcel {
+  deliveryId  String @id @map("delivery_id") @db.Uuid
+  category    String
+  description String
+  weightGrams Int? @map("weight_grams")
+  lengthCm    Int? @map("length_cm")
+  widthCm     Int? @map("width_cm")
+  heightCm    Int? @map("height_cm")
+  delivery    DeliveryRequest @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@map("parcel")
+}
+
+model DeliveryContact {
+  deliveryId String @map("delivery_id") @db.Uuid
+  purpose String
+  name String
+  phone String
+  delivery DeliveryRequest @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@id([deliveryId, purpose])
+  @@map("delivery_contact")
+}
+
+model DeliveryPayment {
+  deliveryId String @id @map("delivery_id") @db.Uuid
+  method String
+  amountMinor BigInt @map("amount_minor")
+  currency String @db.Char(3)
+  collectionState String @map("collection_state")
+  collectedAt DateTime? @map("collected_at") @db.Timestamptz(6)
+  delivery DeliveryRequest @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@map("delivery_payment")
+}
+
+model DeliveryStatusEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  deliveryId String @map("delivery_id") @db.Uuid
+  assignmentId String? @map("assignment_id") @db.Uuid
+  actorAccountId String @map("actor_account_id") @db.Uuid
+  sequenceNo Int @map("sequence_no")
+  statusCode String @map("status_code")
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  delivery DeliveryRequest @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  assignment RiderAssignment? @relation(fields: [deliveryId, assignmentId], references: [deliveryId, id], onDelete: Restrict, onUpdate: Restrict)
+  actor Account @relation(fields: [actorAccountId], references: [id], onDelete: Restrict)
+  notificationEvents NotificationEvent[]
+
+  @@unique([deliveryId, sequenceNo])
+  @@unique([deliveryId, id])
+  @@index([actorAccountId])
+  @@index([deliveryId, assignmentId])
+  @@map("delivery_status_event")
+}
+
+model NotificationEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  statusEventId String @map("status_event_id") @db.Uuid
+  eventCode String @map("event_code")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(6)
+  statusEvent DeliveryStatusEvent @relation(fields: [statusEventId], references: [id], onDelete: Restrict)
+
+  @@unique([statusEventId, eventCode])
+  @@map("notification_event")
+}
+
+model IdempotencyRecord {
+  accountId String @map("account_id") @db.Uuid
+  operation String
+  requestKey String @map("request_key")
+  requestHash String @map("request_hash")
+  responseStatus Int @map("response_status")
+  responseBody Json @map("response_body")
+  resourceReference String @map("resource_reference")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@id([accountId, operation, requestKey])
+  @@index([expiresAt])
+  @@map("idempotency_record")
 }
 
 model DeliveryAddress {
@@ -368,6 +461,7 @@ model RiderAssignment {
   delivery          DeliveryRequest @relation(fields: [deliveryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   rider             Rider           @relation(fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   assignedBy        Administrator   @relation(fields: [assignedByAdminId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statusEvents      DeliveryStatusEvent[]
 
   @@unique([deliveryId, id])
   @@index([riderId, endedAt, assignedAt])

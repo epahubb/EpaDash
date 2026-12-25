@@ -63,7 +63,7 @@ $targetId = 'staff-account-uuid'
 psql "--set=actor_id=$actorId" "--set=target_id=$targetId" --set=role_code=account_reader --set=operation=grant '--set=reason=Approved staff scope' --file=scripts/set-staff-grant.sql
 ```
 
-Substitute actual account UUIDs for the placeholders. Allowed role codes are `account_reader`, `account_status_manager`, `rider_verifier`, `business_verifier`, and `business_status_manager`. One transaction applies the change and records both the authorising account and the authenticated PostgreSQL login. Repeating the same change produces no duplicate grant or audit record. Existing sessions reflect committed grants on their next request.
+Substitute actual account UUIDs for the placeholders. Allowed role codes are `account_reader`, `account_status_manager`, `rider_verifier`, `business_verifier`, `business_status_manager`, and `dispatch_staff`. One transaction applies the change and records both the authorising account and the authenticated PostgreSQL login. Repeating the same change produces no duplicate grant or audit record. Existing sessions reflect committed grants on their next request.
 
 ## Verification
 

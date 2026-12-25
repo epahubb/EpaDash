@@ -7,6 +7,8 @@ import { createAuthService } from "./modules/auth/service.js";
 import { readAccessTokenKey } from "./modules/auth/access-tokens.js";
 import { createAccountService } from "./modules/accounts/service.js";
 import { createBusinessService } from "./modules/businesses/service.js";
+import { createBookingService } from "./modules/bookings/service.js";
+import { createRoutingAdapter } from "./modules/bookings/routing.js";
 
 function start() {
   const env = readEnvironment(process.env);
@@ -16,7 +18,8 @@ function start() {
   const auth = createAuthService(database.client, sendEmail, log, accessTokenKey);
   const accounts = createAccountService(database.client);
   const businesses = createBusinessService(database.client);
-  const server = createApp(database.check, log, auth, accounts, businesses).listen(env.PORT, env.HOST, () => {
+  const bookings = createBookingService(database.client, createRoutingAdapter(process.env, env.NODE_ENV));
+  const server = createApp(database.check, log, auth, accounts, businesses, bookings).listen(env.PORT, env.HOST, () => {
     log("info", "server.started", { host: env.HOST, port: env.PORT });
   });
 

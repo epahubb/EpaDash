@@ -1,5 +1,7 @@
 # EpaDash backend
 
+See [delivery booking and parcel management](docs/api/delivery-booking.md) for TSK-2026-0170 pricing configuration, routes, database changes and verification evidence.
+
 See [business client registration and verification](docs/api/business-management.md) for TSK-2026-0169 application intake, certificate review, lifecycle operations and verification evidence.
 
 See [account management and RBAC](docs/api/account-management.md) for TSK-2026-0164 setup, staff grants, verification workflows and acceptance evidence.
