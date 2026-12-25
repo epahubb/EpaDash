@@ -12,7 +12,7 @@ TSK-2026-0164 builds on the authenticated session and invitation model from TSK-
 | List accounts | Administrator with `accounts:read` | Paginated identity and platform roles. |
 | Change account status | Administrator with `accounts:status` | Change another account to active, inactive or suspended. Restriction revokes sessions in the same transaction. Reactivating an unverified account returns it to pending verification. |
 | Record rider verification | Administrator with `riders:verify` | Append the reviewer, decision and optional reason. A retry of the current decision from the same reviewer with the same reason returns the existing outcome. |
-| Review business invitations | Administrator with `businesses:verify` | List invitations, invitee account email verification and decisions. Approval requires an active invitee who verified their email. The approval transaction creates the business, sets its designated account, grants the business role and records the decision and audit event. A rejection leaves the business and role unassigned. |
+| Review business invitations | Administrator with `businesses:verify` | List legacy invitations and recorded decisions. New approvals require submission and review of a certificate-backed application through [TSK-2026-0169](business-management.md). |
 
 Profile reads use the authenticated account or a current designation. Request validation rejects extra writable fields. A missing or out-of-scope business returns 404 to callers who hold the business role. An account with the wrong role receives 403. Platform role codes stay stable and staff grants are resolved from PostgreSQL at request time.
 
@@ -20,7 +20,7 @@ Sensitive writes store request ID, actor, target, action, timestamp and the deci
 
 The approved implementation scope adds three operations to the Annex B baseline. `PUT /admin/accounts/{accountId}/status` returns the ID and resulting status. `GET /admin/business-invitations` lists invitations. `PUT /admin/business-invitations/{accountId}/verification` records the result of staff review. `accountEmailVerified` refers to the invitee's mailbox. The company's contact email is separate.
 
-This slice decides the first invitation created by TSK-2026-0163. Identical approval or rejection retries return the recorded outcome. A conflicting decision returns 409. TSK-2026-0169 will need separate application identifiers for reapplication and additional companies under the same account. It also extends evidence intake, registration details and the company lifecycle. Account suspension here concerns the user identity.
+Existing invitation review decisions remain available. An undecided invitation may be rejected before a certificate-backed application is submitted. New approvals and review of submitted applications are handled by TSK-2026-0169, with separate application identifiers for reapplication and additional companies. Account suspension here concerns the user identity.
 
 The `accounts` module handles the customer, rider, business and staff routes for this scope. A compact ERD for the new records follows.
 
@@ -55,7 +55,7 @@ erDiagram
 
 ## Internal staff grants
 
-Use `scripts/set-staff-grant.sql` from the restricted database operator process. The command requires an active, verified authorising administrator with `accounts:grant_staff`, a different target administrator, one scoped role, an operation and a reason. A trusted database operator must explicitly bootstrap the `staff_grant_manager` role under the project's existing access approval process. The script allows only the four operational roles below. Run from `backend/` using the operator's approved PostgreSQL connection settings.
+Use `scripts/set-staff-grant.sql` from the restricted database operator process. The command requires an active, verified authorising administrator with `accounts:grant_staff`, a different target administrator, one scoped role, an operation and a reason. A trusted database operator must explicitly bootstrap the `staff_grant_manager` role under the project's existing access approval process. The script allows the operational roles below. Run from `backend/` using the operator's approved PostgreSQL connection settings.
 
 ```powershell
 $actorId = 'authorising-admin-account-uuid'
@@ -63,7 +63,7 @@ $targetId = 'staff-account-uuid'
 psql "--set=actor_id=$actorId" "--set=target_id=$targetId" --set=role_code=account_reader --set=operation=grant '--set=reason=Approved staff scope' --file=scripts/set-staff-grant.sql
 ```
 
-Substitute actual account UUIDs for the placeholders. Allowed role codes are `account_reader`, `account_status_manager`, `rider_verifier`, and `business_verifier`. One transaction applies the change and records both the authorising account and the authenticated PostgreSQL login. Repeating the same change produces no duplicate grant or audit record. Existing sessions reflect committed grants on their next request.
+Substitute actual account UUIDs for the placeholders. Allowed role codes are `account_reader`, `account_status_manager`, `rider_verifier`, `business_verifier`, and `business_status_manager`. One transaction applies the change and records both the authorising account and the authenticated PostgreSQL login. Repeating the same change produces no duplicate grant or audit record. Existing sessions reflect committed grants on their next request.
 
 ## Verification
 
@@ -75,7 +75,7 @@ npm.cmd run build
 npm.cmd test
 ```
 
-Send two different customer sessions to `GET /api/v1/customers/me` and confirm each sees its own account. Sign in as a scoped staff account, exercise its granted operation and confirm an operation requiring a different grant returns 403. Revoke that grant internally, then retry with the same access token. For business verification, try approval before email confirmation, confirm the invitee email, then retry and verify access to the newly designated business.
+Send two different customer sessions to `GET /api/v1/customers/me` and confirm each sees its own account. Sign in as a scoped staff account, exercise its granted operation and confirm an operation requiring a different grant returns 403. Revoke that grant internally, then retry with the same access token. For business verification, follow the [certificate-backed application workflow](business-management.md). A new approval through the earlier invitation endpoint returns 409.
 
 ## Requirements traceability
 

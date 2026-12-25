@@ -35,7 +35,7 @@ VALUES (
    JOIN role ON role.id = account_role.role_id AND role.code = 'admin'
    WHERE account.id = :'target_id'::UUID),
   (SELECT id FROM role WHERE code = :'role_code'
-   AND code IN ('account_reader', 'account_status_manager', 'rider_verifier', 'business_verifier')),
+   AND code IN ('account_reader', 'account_status_manager', 'rider_verifier', 'business_verifier', 'business_status_manager')),
   :'role_code', :'operation', :'reason'
 );
 

@@ -6,11 +6,14 @@ import { createAuthRoutes } from "./modules/auth/routes.js";
 import type { AuthService } from "./modules/auth/service.js";
 import { createAccountRoutes } from "./modules/accounts/routes.js";
 import type { AccountService } from "./modules/accounts/service.js";
+import { createBusinessRoutes } from "./modules/businesses/routes.js";
+import type { BusinessService } from "./modules/businesses/service.js";
 
-export function createApp(checkDatabase: () => Promise<void>, logger: Logger = log, auth?: AuthService, accounts?: AccountService) {
+export function createApp(checkDatabase: () => Promise<void>, logger: Logger = log, auth?: AuthService, accounts?: AccountService, businesses?: BusinessService) {
   const app = express();
   app.disable("x-powered-by");
   app.use(requestContext(logger));
+  if (auth && businesses) app.use("/api/v1", createBusinessRoutes(auth, businesses));
   app.use(express.json({ limit: "128kb" }));
   app.use("/api/v1", createHealthRoutes(checkDatabase));
   if (auth) app.use("/api/v1/auth", createAuthRoutes(auth));

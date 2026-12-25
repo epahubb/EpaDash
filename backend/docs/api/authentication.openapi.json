@@ -722,7 +722,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "pattern": "^[^\\u0000]+$"
           },
           "email": {
             "type": "string",
@@ -750,7 +751,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "pattern": "^[^\\u0000]+$"
           },
           "email": {
             "type": "string",
@@ -761,7 +763,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255,
-            "description": "Reason recorded with the provisioning decision."
+            "description": "Reason recorded with the provisioning decision.",
+            "pattern": "^[^\\u0000]+$"
           }
         }
       },
@@ -778,7 +781,8 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "pattern": "^[^\\u0000]+$"
           },
           "email": {
             "type": "string",
@@ -788,7 +792,8 @@
           "companyName": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "pattern": "^[^\\u0000]+$"
           },
           "contactEmail": {
             "type": "string",
@@ -799,7 +804,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255,
-            "description": "Reason recorded with the provisioning decision."
+            "description": "Reason recorded with the provisioning decision.",
+            "pattern": "^[^\\u0000]+$"
           }
         }
       },

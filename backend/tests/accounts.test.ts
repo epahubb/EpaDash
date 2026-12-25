@@ -186,7 +186,7 @@ describe.skipIf(!url)("RBAC and account management on PostgreSQL", () => {
     expect(await database.client.accountAuditEvent.count({ where: { actorId: staff.id, action: "verification.decided" } })).toBe(2);
   });
 
-  it("reviews a real invitation and designates the account only after verified contact and approval", async () => {
+  it("reviews a real invitation but requires the certificate-backed workflow for approval", async () => {
     const inviter = await fixture("admin", ["account_provisioner"]);
     const reviewer = await fixture("admin", ["business_verifier"]);
     const reviewerToken = bearer((await signIn(reviewer.emailNormalized)).accessToken);
@@ -205,7 +205,7 @@ describe.skipIf(!url)("RBAC and account management on PostgreSQL", () => {
       return message;
     });
     await request(app).post(api + "/auth/verify-email").send({ verificationToken: verification.token, password }).expect(204);
-    const inviteeToken = bearer((await signIn(address)).accessToken);
+    await signIn(address);
     let cursor: string | undefined;
     let listed: unknown;
     do {
@@ -218,13 +218,9 @@ describe.skipIf(!url)("RBAC and account management on PostgreSQL", () => {
     expect(await database.client.businessClient.count({ where: { designatedAccountId: accountId } })).toBe(0);
     const decisions = await Promise.all([1, 2].map(() =>
       request(app).put(path).set("Authorization", reviewerToken).send(approval)));
-    for (const item of decisions) expect(item.status).toBe(200);
-    const businessId = decisions[0].body.data.businessId as string;
-    expect(decisions[1].body.data.businessId).toBe(businessId);
-    expect(await database.client.businessClient.count({ where: { designatedAccountId: accountId } })).toBe(1);
-    expect(await database.client.accountAuditEvent.count({ where: { targetId: accountId, action: "verification.decided" } })).toBe(1);
-    await request(app).get(api + "/businesses/" + businessId).set("Authorization", inviteeToken).expect(200);
-    await request(app).put(path).set("Authorization", reviewerToken).send({ verified: false, reason: "Different outcome" }).expect(409);
+    for (const item of decisions) expect(item.status).toBe(409);
+    expect(await database.client.businessClient.count({ where: { designatedAccountId: accountId } })).toBe(0);
+    expect(await database.client.accountAuditEvent.count({ where: { targetId: accountId, action: "verification.decided" } })).toBe(0);
   });
 
   it("allows business rejection without granting access and preserves immutable review evidence", async () => {

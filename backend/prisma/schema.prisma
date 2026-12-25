@@ -31,6 +31,7 @@ model Account {
   provisioningHistory     AuthProvisioningEvent[] @relation("ProvisioningTarget")
   businessInvitation      AuthBusinessInvitation?
   accountAuditEvents      AccountAuditEvent[]
+  businessApplications    BusinessApplication[]
 
   @@map("account")
 }
@@ -175,9 +176,46 @@ model BusinessClient {
   quotes              DeliveryQuote[]
   deliveries          DeliveryRequest[]
   verification        BusinessVerification?
+  application         BusinessApplication?
+  registrationJurisdiction String? @map("registration_jurisdiction")
+  registrationNumber String? @map("registration_number")
+  contactPerson String? @map("contact_person")
+  contactPhone String? @map("contact_phone")
+  businessAddress String? @map("business_address")
 
   @@index([designatedAccountId])
+  @@unique([registrationJurisdiction, registrationNumber], map: "business_client_registration_key")
   @@map("business_client")
+}
+
+model BusinessApplication {
+  id         String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId  String @map("account_id") @db.Uuid
+  companyName String @map("company_name")
+  registrationJurisdiction String @map("registration_jurisdiction")
+  registrationNumber String @map("registration_number")
+  contactPerson String @map("contact_person")
+  contactEmail String @map("contact_email")
+  contactPhone String @map("contact_phone")
+  businessAddress String @map("business_address")
+  certificateSha256 String @map("certificate_sha256")
+  certificate Bytes
+  idempotencyKey String @map("idempotency_key")
+  requestFingerprint String @map("request_fingerprint")
+  statusCode String @default("pending") @map("status_code")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  reviewerId String? @map("reviewer_id") @db.Uuid
+  businessId String? @unique @map("business_id") @db.Uuid
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionReason String? @map("decision_reason")
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  reviewer Administrator? @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  business BusinessClient? @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, idempotencyKey])
+  @@index([accountId, id])
+  @@index([reviewerId])
+  @@map("business_application")
 }
 
 model Administrator {
@@ -187,6 +225,7 @@ model Administrator {
   verifications RiderVerification[]
   assignments   RiderAssignment[]
   businessVerifications BusinessVerification[]
+  businessApplicationReviews BusinessApplication[]
 
   @@map("administrator")
 }

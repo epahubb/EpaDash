@@ -6,12 +6,12 @@ import { digestToken, tokenPattern } from "./credentials.js";
 import type { AuthService } from "./service.js";
 
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
-const name = z.string().trim().min(1).max(255);
+const name = z.string().trim().min(1).max(255).refine((value) => !value.includes("\u0000"), "Text must not contain a null character.");
 const password = z.string().min(12).max(128);
 const proofToken = z.string().regex(tokenPattern);
 const registration = z.strictObject({ name, email, password });
 export const invitation = z.strictObject({ name, email });
-const staffInvitation = invitation.extend({ reason: z.string().trim().min(1).max(255) });
+const staffInvitation = invitation.extend({ reason: name });
 const businessRegistration = staffInvitation.extend({ companyName: name, contactEmail: email.optional() });
 const loginRequest = z.strictObject({ email, password: z.string().min(1).max(128) });
 const refreshRequest = z.strictObject({ refreshToken: z.string().min(1) });
